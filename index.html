@@ -45,6 +45,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--s
 button:disabled{opacity:.45;cursor:default}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .sens{display:flex;align-items:center;gap:8px}
+.chk{display:flex;align-items:center;gap:6px;font-size:.88rem;color:var(--muted);cursor:pointer;align-self:center}
 .sens output{font-family:var(--mono);min-width:2ch}
 .main{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:16px}
 @media (max-width:760px){.main{grid-template-columns:minmax(0,1fr)}.btns{margin-left:0}}
@@ -88,7 +89,8 @@ td.f{font-weight:600}
   .sub{font-size:.85rem}
   .bar{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .bar .field select{max-width:none;width:100%}
-  .btns{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr 1fr}
+  .btns{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr}
+  .btns .chk{grid-column:1/-1}
   button{padding:12px 8px}
   .status{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;padding:12px 14px;gap:6px;box-shadow:0 6px 16px -10px rgba(0,0,0,.35)}
   .status .hint,.status .kv dt:nth-of-type(3),.status .kv dd:nth-of-type(3){display:none}
@@ -146,7 +148,10 @@ td.ok{color:var(--calm)} td.bad{color:var(--alarm)} td.mid{color:var(--warn)}
     <div class="field"><label for="qmax">Max. Q am Pult</label><select id="qmax"><option value="10" selected>Q 10</option><option value="16">Q 16</option><option value="6">Q 6 (breiter)</option></select></div>
     <div class="field"><label for="sens">Empfindlichkeit</label><div class="sens"><input id="sens" type="range" min="1" max="10" value="7"><output id="sensVal">7</output></div></div>
     <div class="btns">
+      <label class="chk" for="listen"><input type="checkbox" id="listen"> Mithören</label>
       <button id="btnDemo">Demo-Signal</button>
+      <button id="btnFile">Aufnahme analysieren</button>
+      <input type="file" id="fileIn" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" hidden>
       <button id="btnMic" class="primary">Live starten</button>
       <button id="btnStop" disabled>Stopp</button>
     </div>
@@ -193,12 +198,13 @@ td.ok{color:var(--calm)} td.bad{color:var(--alarm)} td.mid{color:var(--warn)}
   <section class="card how">
     <h2>So wird bewertet</h2>
     <ul>
-      <li><b>Schmaler Peak:</b> deutlich lauter als die Nachbarfrequenzen.</li>
-      <li><b>Stabile Tonhöhe:</b> Sprache schwankt in der Tonhöhe, Rückkopplung bleibt auf einer Frequenz stehen.</li>
+      <li><b>Sehr schmal:</b> Rückkopplung und nachklingende Resonanzen sind schmaler als die Auflösung der Analyse. Stimmen sind breiter, weil sich ihre Tonhöhe ständig bewegt. Das ist das stärkste Merkmal.</li>
+      <li><b>Stabile Tonhöhe:</b> Rückkopplung bleibt auf den Cent genau stehen, Sprache schwankt.</li>
+      <li><b>Deutlich lauter</b> als die Nachbarfrequenzen.</li>
       <li><b>Ausdauer:</b> Der Peak hält länger an als eine Silbe.</li>
       <li><b>Anwachsen:</b> Der Pegel steigt bei gleicher Frequenz.</li>
       <li><b>Nachklingen:</b> Die Frequenz klingt in Sprechpausen langsamer ab als der Rest. Das ist das wichtigste Frühwarnzeichen.</li>
-      <li><b>Obertöne:</b> Peaks mit Obertönen sind meist die Stimme und werden abgewertet.</li>
+      <li><b>Obertöne:</b> Gehört ein Peak zu einer Reihe gleichmäßig verteilter Obertöne, ist es Stimme, Gesang oder ein Instrument. Er wird abgewertet.</li>
     </ul>
   </section>
   </div>
@@ -298,7 +304,7 @@ td.ok{color:var(--calm)} td.bad{color:var(--alarm)} td.mid{color:var(--warn)}
 'use strict';
 const $ = s => document.querySelector(s);
 const ui = {
-  mic:$('#btnMic'), demo:$('#btnDemo'), stop:$('#btnStop'), device:$('#device'), channel:$('#channel'),
+  mic:$('#btnMic'), demo:$('#btnDemo'), file:$('#btnFile'), fileIn:$('#fileIn'), listen:$('#listen'), stop:$('#btnStop'), device:$('#device'), channel:$('#channel'),
   fft:$('#fft'), qmax:$('#qmax'), sens:$('#sens'), sensVal:$('#sensVal'), clear:$('#btnClear'), msg:$('#msg'),
   status:$('#status'), stLabel:$('#stLabel'), stFreq:$('#stFreq'), stNote:$('#stNote'), stScore:$('#stScore'),
   stFeat:$('#stFeat'), stEq:$('#stEq'), stHint:$('#stHint'), meterFill:$('#meterFill'), meterTxt:$('#meterTxt'), src:$('#srcTxt'),
@@ -312,6 +318,8 @@ const HINTS = [
   'Steht kurz vor der Rückkopplung. Notch-Filter vorbereiten.',
   'Rückkopplung! Kanal oder Summe sofort absenken bzw. Notch setzen.'
 ];
+// Gewichte der Bewertung (abgestimmt an einer echten Sprachaufnahme mit Rückkopplung)
+const SCORE = { mode:'add', nb0:.4, nbR:1.4, st0:2, stR:6, age:1.0, base:.35, uA:.35, uP:.30, uR:.35, wN:.30, wS:.25, wA:.15, wP:.15, wR:.15 };
 const THIRD_OCT = [80,100,125,160,200,250,315,400,500,630,800,1000,1250,1600,2000,2500,3150,4000,5000,6300,8000,10000,12500];
 const NOTES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','H'];
 
@@ -344,15 +352,19 @@ function thirdBand(f){
 }
 function suggest(h){
   const qMax = +ui.qmax.value;
-  // Benachbarte kritische Frequenzen (innerhalb einer Terz) mit einem gemeinsamen, breiteren Filter abdecken
+  // Eng benachbarte kritische Frequenzen (innerhalb 1/6 Oktave) mit einem gemeinsamen Filter abdecken,
+  // aber nur, solange der Filter schmal bleibt (Q ≥ 4). Sonst je Frequenz ein eigener schmaler Filter,
+  // damit die Sprachverständlichkeit nicht leidet.
+  const QMIN = 4;
   let lo = h.fmin, hi = h.fmax, n = 0;
   if (h.lvl >= 2) for (const x of S.hot) {
-    if (x === h || x.lvl < 2 || Math.abs(cents(x.f, h.f)) > 400) continue;
+    if (x === h || x.lvl < 2 || Math.abs(cents(x.f, h.f)) > 200) continue;
     lo = Math.min(lo, x.fmin); hi = Math.max(hi, x.fmax); n++;
   }
+  if (n && Math.sqrt(lo * hi) / ((hi - lo) * 1.3) < QMIN) { lo = h.fmin; hi = h.fmax; n = 0; }
   const fc = n ? Math.sqrt(lo * hi) : h.f;
   const bw = Math.max(h.bw || 0, (hi - lo) * 1.3, fc / qMax);
-  const q = clamp(fc / bw, 1, qMax);
+  const q = clamp(fc / bw, Math.min(QMIN, qMax), qMax);
   const oct = 2 / Math.LN2 * Math.asinh(1 / (2 * q));
   const gain = h.lvl >= 3 ? '−9 dB' : h.lvl >= 2 ? '−6 dB' : '−3 dB';
   const qTxt = q >= 9.95 ? Math.round(q) : q.toFixed(1).replace('.', ',');
@@ -476,7 +488,43 @@ async function keepAwake(){
   try { if (running && 'wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch (e) {}
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+/* ---------- Aufnahme analysieren ---------- */
+let fileBuf = null, fileName = '', fileStart = 0, fileMon = null;
+const fmtT = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+const filePos = () => mode === 'file' && ctx ? ctx.currentTime - fileStart : null;
+async function startFile(file){
+  ui.msg.textContent = '';
+  stopAll();
+  await ensureCtx();
+  try { fileBuf = await ctx.decodeAudioData(await file.arrayBuffer()); }
+  catch (e) { ui.msg.textContent = 'Die Datei konnte nicht gelesen werden. Unterstützt werden z. B. WAV, MP3, M4A und OGG.'; return; }
+  fileName = file.name;
+  S.hot = []; renderTable(0);
+  playFile();
+}
+function playFile(){
+  if (!fileBuf) return;
+  stopAll();
+  makeAnalyser();
+  const src = ctx.createBufferSource(); src.buffer = fileBuf;
+  routeInput(src);
+  fileMon = ctx.createGain(); fileMon.gain.value = ui.listen.checked ? 1 : 0;
+  src.connect(fileMon); fileMon.connect(ctx.destination);
+  nodes.push(src, fileMon);
+  src.onended = () => {
+    if (mode !== 'file') return;
+    stopAll();
+    renderTable(0);
+    ui.src.textContent = `Fertig: ${fileName} · ${S.hot.length} Stelle${S.hot.length === 1 ? '' : 'n'} gefunden`;
+    updateStatus();
+  };
+  fileStart = ctx.currentTime + .05;
+  src.start(fileStart);
+  S.fromFile = true;
+  begin('file');
+}
 function begin(m){
+  if (m !== 'file') S.fromFile = false;
   mode = m; running = true; keepAwake();
   S.tracks = []; S.prevMean = null; S.tLast = 0;
   ui.stop.disabled = false;
@@ -506,6 +554,19 @@ function peakNear(f){
   if (k < 16 || k >= spec.length - 16) return false;
   let m = -Infinity; for (let j = -2; j <= 2; j++) m = Math.max(m, spec[k + j]);
   return m - neighborDb(k) > 8;
+}
+// Gehört der Peak zu einer Obertonreihe (gleichmäßige Abstände, ganzzahliges Vielfaches)? Dann ist es Stimme oder Instrument.
+function inComb(pk, list){
+  const has = (x, tol) => list.some(r => Math.abs(r.f - x) < tol);
+  for (const q of list) {
+    const d = Math.abs(pk.f - q.f);
+    if (d < 70 || d > 1200) continue;
+    const n = pk.f / d, nr = Math.round(n);
+    if (nr < 2 || Math.abs(n - nr) > .06) continue;
+    const tol = Math.max(2 * binHz, d * .02);
+    if (q.f < pk.f ? (has(pk.f + d, tol) || has(pk.f - 2 * d, tol)) : (has(pk.f - d, tol) || has(pk.f + 2 * d, tol))) return true;
+  }
+  return false;
 }
 function analyze(now){
   analyser.getFloatFrequencyData(spec);
@@ -542,7 +603,9 @@ function analyze(now){
     const bw = Math.sqrt(Math.max(0, wB * wB - 2.35 * 2.35)) * binHz / Math.sqrt(3);
     peaks.push({ f:(k + off) * binHz, db:v, pnpr, lvl:v - floor, bw });
   }
-  peaks.sort((a, b) => b.db - a.db); peaks.length = Math.min(peaks.length, 16);
+  peaks.sort((a, b) => b.db - a.db);
+  const allPeaks = peaks.slice();
+  peaks.length = Math.min(peaks.length, 16);
 
   // Peaks Tracks zuordnen
   for (const tr of S.tracks) tr.matched = false;
@@ -550,7 +613,8 @@ function analyze(now){
     const tol = Math.max(30, cents(pk.f + 2 * binHz, pk.f));
     let best = null, bd = Infinity;
     for (const tr of S.tracks) { if (tr.matched) continue; const d = Math.abs(cents(pk.f, tr.f)); if (d < bd) { bd = d; best = tr; } }
-    const harm = [pk.f / 2, pk.f * 2, pk.f * 3].filter(peakNear).length;
+    let harm = [pk.f / 2, pk.f * 2, pk.f * 3].filter(peakNear).length;
+    if (harm < 2 && inComb(pk, allPeaks)) harm = 2;
     if (best && bd < tol) {
       best.prevDb = best.db;
       best.f = best.f * .7 + pk.f * .3; best.db = pk.db; best.lvl = pk.lvl;
@@ -586,17 +650,28 @@ function analyze(now){
       const t0 = h[0][0]; let st = 0, sd = 0, stt = 0, std2 = 0, m = h.length, mf = 0;
       for (const [t, db, f] of h) { const x = t - t0; st += x; sd += db; stt += x*x; std2 += x*db; mf += f; }
       const den = m * stt - st * st; slope = den > 0 ? (m * std2 - st * sd) / den : 0;
-      mf /= m; for (const e of h) std += cents(e[2], mf) ** 2; std = Math.sqrt(std / m);
+      // robuste Tonhöhenschwankung: Median der Abweichung vom Median (Ausreißer durch Nachbartöne zählen kaum)
+      const fs = h.map(e => e[2]).sort((a, b) => a - b), med = fs[fs.length >> 1];
+      const dv = h.map(e => Math.abs(cents(e[2], med))).sort((a, b) => a - b);
+      std = dv[dv.length >> 1];
     }
-    const tolC = Math.max(6, cents(tr.f + .3 * binHz, tr.f));
-    const sPersist = clamp((age - .15) / 1.2, 0, 1);
-    const sStable = h.length >= 6 ? clamp(1 - (std - tolC) / (3 * tolC), 0, 1) : 0;
-    const sPnpr = clamp((tr.pnpr - 6) / 18, 0, 1);
+    const P = SCORE;
+    const bwB = tr.bw / binHz;                                   // gemessene Breite in FFT-Bins (Rückkopplung ≈ 0)
+    const sNarrow = clamp(1 - (bwB - P.nb0) / P.nbR, 0, 1);
+    const sStable = h.length >= 6 ? clamp(1 - (std - P.st0) / P.stR, 0, 1) : 0;
+    const sPersist = clamp((age - .2) / P.age, 0, 1);
+    const sPnpr = clamp((tr.pnpr - 8) / 12, 0, 1);
     const sSlope = clamp(slope / 20, 0, 1);
     const sRing = clamp((tr.ring - .15) / .45, 0, 1);
     const hf = tr.harm >= 1.2 ? .4 : tr.harm >= .5 ? .65 : 1;
-    let score = 100 * hf * (.28 * sPersist + .22 * sStable + .25 * sPnpr + .25 * Math.max(sSlope, sRing));
-    if (hf === 1 && age > .4 && tr.pnpr > 22 && tr.lvl > 30 && sStable > .7) score = Math.max(score, 92);
+    let score;
+    if (P.mode === 'mult') {
+      // Rückkopplung muss schmal UND stabil sein; Ausdauer, Prominenz und Nachklingen verstärken
+      const core = Math.sqrt(sNarrow * sStable);
+      const support = P.uA * sPersist + P.uP * sPnpr + P.uR * Math.max(sSlope, sRing);
+      score = 100 * hf * core * (P.base + (1 - P.base) * support);
+    } else score = 100 * hf * (P.wN * sNarrow + P.wS * sStable + P.wA * sPersist + P.wP * sPnpr + P.wR * Math.max(sSlope, sRing));
+    if (hf === 1 && age > .4 && tr.pnpr > 22 && tr.lvl > 30 && sStable > .7 && sNarrow > .6) score = Math.max(score, 92);
     tr.score = tr.score * .75 + score * .25;
     tr.feat = { age, slope, std, ring:tr.ring, harm:tr.harm };
     tr.lvlIdx = levelOf(tr.score);
@@ -607,7 +682,9 @@ function analyze(now){
 }
 function logHot(tr, now){
   let h = S.hot.find(x => Math.abs(cents(x.f, tr.f)) < 60);
-  if (!h) { h = { f:tr.f, max:0, lvl:0, events:0, last:now, bw:tr.bw, fmin:tr.f, fmax:tr.f }; S.hot.push(h); }
+  const pos = filePos();
+  if (!h) { h = { f:tr.f, max:0, lvl:0, events:0, last:now, bw:tr.bw, fmin:tr.f, fmax:tr.f, t0:pos, t1:pos }; S.hot.push(h); }
+  if (pos != null) { if (h.t0 == null) h.t0 = pos; h.t1 = pos; }
   h.bw = h.bw * .95 + tr.bw * .05;
   if (tr.score >= thresholds().warn || h.lvl < 2) { h.fmin = Math.min(h.fmin, tr.f); h.fmax = Math.max(h.fmax, tr.f); }
   if (!tr.flagged) { h.events++; tr.flagged = true; }
@@ -707,8 +784,9 @@ function renderTable(now){
   ui.hotEmpty.hidden = list.length > 0;
   ui.hotBody.innerHTML = list.map(h => {
     const ago = now - h.last;
+    const when = S.fromFile && h.t0 != null ? 'bei ' + fmtT(h.t0) + (h.t1 - h.t0 >= 1 ? '–' + fmtT(h.t1) : '') : ago < 1 ? 'jetzt' : 'vor ' + Math.round(ago) + ' s';
     return `<tr><td class="f"><span class="dot l${h.lvl}"></span>${fmtHz(h.f)}</td><td>${noteName(h.f)}</td><td>${thirdBand(h.f)}</td>` +
-      `<td>${Math.round(h.max)} · ${LABELS[h.lvl]}</td><td>${h.events}×</td><td>${ago < 1 ? 'jetzt' : 'vor ' + Math.round(ago) + ' s'}</td>` +
+      `<td>${Math.round(h.max)} · ${LABELS[h.lvl]}</td><td>${h.events}×</td><td>${when}</td>` +
       `<td>${suggest(h)}</td></tr>`;
   }).join('');
 }
@@ -718,19 +796,25 @@ function loop(){
   analyze(now);
   draw();
   updateStatus(now);
-  if (now - S.lastTable > .3) { renderTable(now); S.lastTable = now; }
+  if (now - S.lastTable > .3) {
+    renderTable(now); S.lastTable = now;
+    if (mode === 'file') ui.src.textContent = `Aufnahme: ${fileName} · ${fmtT(Math.max(0, filePos()))} / ${fmtT(fileBuf.duration)}`;
+  }
   requestAnimationFrame(loop);
 }
 
 /* ---------- Bedienung ---------- */
 ui.mic.addEventListener('click', startMic);
 ui.demo.addEventListener('click', startDemo);
+ui.file.addEventListener('click', () => ui.fileIn.click());
+ui.fileIn.addEventListener('change', () => { const f = ui.fileIn.files[0]; ui.fileIn.value = ''; if (f) startFile(f); });
+ui.listen.addEventListener('change', () => { if (fileMon) fileMon.gain.value = ui.listen.checked ? 1 : 0; });
 ui.stop.addEventListener('click', () => { stopAll(); updateStatus(); });
 ui.clear.addEventListener('click', () => { S.hot = []; renderTable(performance.now() / 1000); draw(); });
 ui.qmax.addEventListener('change', () => renderTable(performance.now() / 1000));
 ui.sens.addEventListener('input', () => { ui.sensVal.textContent = ui.sens.value; });
-ui.fft.addEventListener('change', () => { if (mode === 'mic') startMic(); else if (mode === 'demo') startDemo(); });
-ui.channel.addEventListener('change', () => { if (mode === 'mic') startMic(); });
+ui.fft.addEventListener('change', () => { if (mode === 'mic') startMic(); else if (mode === 'demo') startDemo(); else if (mode === 'file') playFile(); });
+ui.channel.addEventListener('change', () => { if (mode === 'mic') startMic(); else if (mode === 'file') playFile(); });
 ui.device.addEventListener('change', () => { if (mode === 'mic') startMic(); });
 listDevices();
 draw();
