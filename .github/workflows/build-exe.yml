@@ -1,0 +1,35 @@
+name: Windows-App bauen
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Abhängigkeiten installieren
+        working-directory: app
+        run: npm ci
+      - name: .exe bauen
+        working-directory: app
+        run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Feedback-Waechter-exe
+          path: app/dist/*.exe
+      - name: Als Release veröffentlichen
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/dist/*.exe

@@ -1,0 +1,1252 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Feedback-Wächter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: Bedienleiste oben, darunter Status-Karte + Spektrum nebeneinander, darunter Hotspot-Liste */
+:root{
+  --bg:#eef2f0; --surface:#ffffff; --fg:#13201b; --muted:#5a6a64; --line:#d3dcd8; --accent:#0d7a69;
+  --calm:#2f8a5b; --watch:#b98a00; --warn:#d95f13; --alarm:#cf2424;
+  --plot:#0d7a69; --plotfill:rgba(13,122,105,.12); --grid:rgba(19,32,27,.08);
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,"SFMono-Regular",Menlo,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0d1311; --surface:#151d1a; --fg:#e2eae6; --muted:#8b9b95; --line:#25312d; --accent:#3cc2a8;
+  --calm:#4cc07f; --watch:#e6b729; --warn:#ff8a3d; --alarm:#ff5252;
+  --plot:#3cc2a8; --plotfill:rgba(60,194,168,.14); --grid:rgba(226,234,230,.07); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0d1311; --surface:#151d1a; --fg:#e2eae6; --muted:#8b9b95; --line:#25312d; --accent:#3cc2a8;
+  --calm:#4cc07f; --watch:#e6b729; --warn:#ff8a3d; --alarm:#ff5252;
+  --plot:#3cc2a8; --plotfill:rgba(60,194,168,.14); --grid:rgba(226,234,230,.07); color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 var(--sans);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 24px}
+h1{font-size:1.5rem;margin:0;font-weight:600;letter-spacing:-.01em}
+h1 span{color:var(--accent)}
+.sub{color:var(--muted);margin:0;max-width:65ch}
+.bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.field{display:flex;flex-direction:column;gap:3px;min-width:0}
+.field label{font-size:.72rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+select,input[type=range]{font:inherit;color:var(--fg)}
+select{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;max-width:260px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+button{font:500 .9rem var(--sans);border-radius:6px;padding:8px 14px;cursor:pointer;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sens{display:flex;align-items:center;gap:8px}
+.sens output{font-family:var(--mono);min-width:2ch}
+.main{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:16px}
+@media (max-width:760px){.main{grid-template-columns:minmax(0,1fr)}.btns{margin-left:0}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}
+.status{display:flex;flex-direction:column;gap:10px;border-left:6px solid var(--calm);transition:border-color .15s}
+.status[data-lvl="1"]{border-left-color:var(--watch)}
+.status[data-lvl="2"]{border-left-color:var(--warn)}
+.status[data-lvl="3"]{border-left-color:var(--alarm);animation:flash .5s steps(2) infinite}
+@keyframes flash{50%{background:color-mix(in srgb,var(--alarm) 18%,var(--surface))}}
+@media (prefers-reduced-motion:reduce){.status[data-lvl="3"]{animation:none;background:color-mix(in srgb,var(--alarm) 14%,var(--surface))}}
+.pill{align-self:flex-start;font:600 .78rem var(--sans);text-transform:uppercase;letter-spacing:.08em;padding:3px 10px;border-radius:99px;color:var(--surface);background:var(--calm)}
+.status[data-lvl="1"] .pill{background:var(--watch)}
+.status[data-lvl="2"] .pill{background:var(--warn)}
+.status[data-lvl="3"] .pill{background:var(--alarm)}
+.freq{font:600 2.6rem/1 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.freq small{font-size:1rem;color:var(--muted);font-weight:400}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:.88rem}
+.kv dt{color:var(--muted)} .kv dd{margin:0;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.hint{color:var(--muted);font-size:.88rem;margin:0}
+.meter{height:6px;border-radius:3px;background:var(--bg);overflow:hidden;border:1px solid var(--line)}
+#meterFill{height:100%;width:0;background:var(--accent)}
+.spec{display:flex;flex-direction:column;gap:6px}
+.spec-head{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.8rem;color:var(--muted)}
+canvas{width:100%;height:300px;display:block}
+h2{font-size:1rem;margin:0;font-weight:600}
+.hot-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.88rem;min-width:640px}
+th{font-weight:500;color:var(--muted);text-align:left;font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:7px 8px;border-bottom:1px solid var(--line);font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+td.f{font-weight:600}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle;background:var(--watch)}
+.dot.l0{background:var(--calm)} .dot.l2{background:var(--warn)} .dot.l3{background:var(--alarm)}
+.empty{color:var(--muted);font-size:.9rem;margin:6px 0 0}
+.how{font-size:.88rem;color:var(--muted)}
+.how ul{margin:6px 0 0;padding-left:18px;display:grid;gap:3px}
+#msg{color:var(--alarm);font-size:.88rem;margin:0}
+/* Handy: Status bleibt oben sichtbar, Bedienung zweispaltig, Tabelle kompakt */
+@media (max-width:600px){
+  body{padding-block:12px 28px;font-size:14px}
+  .sub{font-size:.85rem}
+  .bar{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .bar .field select{max-width:none;width:100%}
+  .btns{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr 1fr}
+  button{padding:12px 8px}
+  .status{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;padding:12px 14px;gap:6px;box-shadow:0 6px 16px -10px rgba(0,0,0,.35)}
+  .status .hint,.status .kv dt:nth-of-type(3),.status .kv dd:nth-of-type(3){display:none}
+  .freq{font-size:2.1rem}
+  canvas{height:210px}
+  table{min-width:0;font-size:.8rem}
+  th:nth-child(2),td:nth-child(2),th:nth-child(6),td:nth-child(6),th:nth-child(3),td:nth-child(3){display:none}
+  thead{display:none}
+  table,tbody{display:block}
+  tr{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:8px 2px;border-bottom:1px solid var(--line)}
+  td{border:0;padding:0;white-space:normal}
+  td.f{white-space:nowrap}
+  td:nth-child(4){text-align:right;color:var(--muted)}
+  td:nth-child(5){display:none}
+  td:nth-child(7){grid-column:1/-1;font-size:.82rem}
+  .tbl{overflow-x:visible}
+}
+#msg:empty,.msg:empty{display:none}
+.msg{color:var(--alarm);font-size:.88rem;margin:0}
+.msg.info{color:var(--muted)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:8px 14px;color:var(--muted);font-weight:600}
+.tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
+.status.static{animation:none!important}
+.meters{display:grid;gap:6px}
+.meters .spec-head{font-size:.78rem}
+.meter i{display:block;height:100%;width:0;background:var(--accent)}
+.meter i.hot{background:var(--alarm)}
+.prog{height:4px;border-radius:2px;background:var(--bg);overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .1s linear}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.78rem;color:var(--muted)}
+.legend span::before{content:"";display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle;background:var(--c)}
+.steps{margin:6px 0 0;padding-left:20px;display:grid;gap:6px}
+.steps b{color:var(--fg)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
+td.ok{color:var(--calm)} td.bad{color:var(--alarm)} td.mid{color:var(--warn)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Feedback-<span>Wächter</span></h1>
+    <p class="sub">Findet Frequenzen, die stehen bleiben, nachklingen oder anwachsen. Ausgelegt auf Sprache am Pultsignal. Lieber eine Warnung zu viel als eine zu wenig.</p>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tabLive" aria-selected="true" aria-controls="viewLive">Live-Wächter</button>
+    <button role="tab" id="tabCheck" aria-selected="false" aria-controls="viewCheck">Soundcheck</button>
+  </nav>
+  <div id="viewLive" class="wrap" style="max-width:none">
+  <div class="bar">
+    <div class="field"><label for="device">Eingang</label><select id="device"><option value="">Standard-Eingang</option></select></div>
+    <div class="field"><label for="channel">Kanal</label><select id="channel"><option value="sum">Summe</option><option value="0">Kanal 1 / L</option><option value="1">Kanal 2 / R</option></select></div>
+    <div class="field"><label for="fft">Auflösung</label><select id="fft"><option value="4096">Schnell (~11,7 Hz)</option><option value="8192" selected>Normal (~5,9 Hz)</option><option value="16384">Fein (~2,9 Hz)</option></select></div>
+    <div class="field"><label for="qmax">Max. Q am Pult</label><select id="qmax"><option value="10" selected>Q 10</option><option value="16">Q 16</option><option value="6">Q 6 (breiter)</option></select></div>
+    <div class="field"><label for="sens">Empfindlichkeit</label><div class="sens"><input id="sens" type="range" min="1" max="10" value="7"><output id="sensVal">7</output></div></div>
+    <div class="btns">
+      <button id="btnDemo">Demo-Signal</button>
+      <button id="btnMic" class="primary">Live starten</button>
+      <button id="btnStop" disabled>Stopp</button>
+    </div>
+  </div>
+  <p id="msg"></p>
+
+  <div class="main">
+    <section id="status" class="card status" data-lvl="0" aria-live="polite">
+      <span class="pill" id="stLabel">Bereit</span>
+      <div class="freq" id="stFreq">– <small>Hz</small></div>
+      <dl class="kv">
+        <dt>Ton</dt><dd id="stNote">–</dd>
+        <dt>Risiko</dt><dd id="stScore">–</dd>
+        <dt>Merkmale</dt><dd id="stFeat">–</dd>
+        <dt>EQ</dt><dd id="stEq">–</dd>
+      </dl>
+      <p class="hint" id="stHint">„Demo-Signal“ zeigt Sprache mit zwei Raumresonanzen bei 590 und 680 Hz und einer anwachsenden Rückkopplung bei 2,5 kHz. „Live starten“ nimmt das Pultsignal.</p>
+      <div>
+        <div class="spec-head"><span>Eingangspegel</span><span id="meterTxt">–</span></div>
+        <div class="meter"><div id="meterFill"></div></div>
+      </div>
+    </section>
+
+    <section class="card spec">
+      <div class="spec-head"><span>Spektrum 80 Hz – 12 kHz</span><span id="srcTxt">Keine Quelle</span></div>
+      <canvas id="spec" aria-label="Live-Spektrum mit markierten Risikofrequenzen"></canvas>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="hot-head">
+      <h2>Kritische Frequenzen</h2>
+      <button id="btnClear">Liste leeren</button>
+    </div>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Frequenz</th><th>Ton</th><th>Terzband (GEQ)</th><th>Max. Risiko</th><th>Ereignisse</th><th>Zuletzt</th><th>EQ-Vorschlag (PEQ, Kerbfilter)</th></tr></thead>
+        <tbody id="hotBody"></tbody>
+      </table>
+    </div>
+    <p class="empty" id="hotEmpty">Noch nichts gefunden. Frequenzen landen hier, sobald sie die Schwelle „Beobachten“ überschreiten.</p>
+  </section>
+
+  <section class="card how">
+    <h2>So wird bewertet</h2>
+    <ul>
+      <li><b>Schmaler Peak:</b> deutlich lauter als die Nachbarfrequenzen.</li>
+      <li><b>Stabile Tonhöhe:</b> Sprache schwankt in der Tonhöhe, Rückkopplung bleibt auf einer Frequenz stehen.</li>
+      <li><b>Ausdauer:</b> Der Peak hält länger an als eine Silbe.</li>
+      <li><b>Anwachsen:</b> Der Pegel steigt bei gleicher Frequenz.</li>
+      <li><b>Nachklingen:</b> Die Frequenz klingt in Sprechpausen langsamer ab als der Rest. Das ist das wichtigste Frühwarnzeichen.</li>
+      <li><b>Obertöne:</b> Peaks mit Obertönen sind meist die Stimme und werden abgewertet.</li>
+    </ul>
+  </section>
+  </div>
+
+  <div id="viewCheck" class="wrap" style="max-width:none" hidden>
+  <div class="bar">
+    <div class="field"><label for="cOut">Ausgang (Testsignal)</label><select id="cOut"><option value="">Standard-Ausgang</option></select></div>
+    <div class="field"><label for="cOutCh">Ausgangskanal</label><select id="cOutCh"><option value="1">Kanal 1</option><option value="2">Kanal 2</option><option value="12">Kanal 1 + 2</option></select></div>
+    <div class="field"><label for="cIn">Eingang</label><select id="cIn"><option value="">Standard-Eingang</option></select></div>
+    <div class="field"><label for="cRef">Referenz</label><select id="cRef"><option value="0">Eingang 1</option><option value="1">Eingang 2</option><option value="int">Intern (nur relativ)</option></select></div>
+    <div class="field"><label for="cMeas">Rednermikro</label><select id="cMeas"><option value="1">Eingang 2</option><option value="0">Eingang 1</option></select></div>
+    <div class="field"><label for="cLevel">Pegel Testsignal</label><div class="sens"><input id="cLevel" type="range" min="-60" max="-12" step="1" value="-40"><output id="cLevelVal">−40 dBFS</output></div></div>
+    <div class="field"><label for="cDur">Dauer</label><select id="cDur"><option value="6">6 s</option><option value="12" selected>12 s</option><option value="20">20 s</option></select></div>
+    <div class="field"><label for="cTarget">Sicherheitsabstand</label><select id="cTarget"><option value="3">3 dB</option><option value="6" selected>6 dB</option><option value="9">9 dB</option></select></div>
+    <div class="field"><label for="cQmax">Max. Q am Pult</label><select id="cQmax"><option value="10" selected>Q 10</option><option value="16">Q 16</option><option value="6">Q 6</option></select></div>
+    <div class="btns">
+      <button id="cDemo">Demo-Messung</button>
+      <button id="cCheck">Pegel prüfen</button>
+      <button id="cRun" class="primary">Messen</button>
+      <button id="cStop" disabled>Stopp</button>
+    </div>
+  </div>
+  <p id="cMsg" class="msg"></p>
+
+  <div class="main">
+    <section id="cResult" class="card status static" data-lvl="0" aria-live="polite">
+      <span class="pill" id="cPill">Noch nicht gemessen</span>
+      <div class="freq" id="cBig">– <small>dB Reserve</small></div>
+      <dl class="kv">
+        <dt>Engstelle</dt><dd id="cAt">–</dd>
+        <dt>Fader-Luft</dt><dd id="cUsable">–</dd>
+        <dt>Nach EQ</dt><dd id="cAfter">–</dd>
+        <dt>Laufzeit</dt><dd id="cDelay">–</dd>
+        <dt>Kohärenz</dt><dd id="cCoh">–</dd>
+      </dl>
+      <p class="hint" id="cHint">Mit „Demo-Messung“ siehst du ein Beispiel ohne Hardware. Für eine echte Messung zuerst die Verkabelung unten herstellen, dann „Pegel prüfen“ und „Messen“.</p>
+      <div class="meters">
+        <div><div class="spec-head"><span>Ausgang</span><span id="ctOut">–</span></div><div class="meter"><i id="cmOut"></i></div></div>
+        <div><div class="spec-head"><span>Referenz</span><span id="ctRef">–</span></div><div class="meter"><i id="cmRef"></i></div></div>
+        <div><div class="spec-head"><span>Rednermikro</span><span id="ctMeas">–</span></div><div class="meter"><i id="cmMeas"></i></div></div>
+        <div class="prog" aria-hidden="true"><i id="cProg"></i></div>
+      </div>
+    </section>
+
+    <section class="card spec">
+      <div class="spec-head"><span>Schleifenverstärkung (0 dB = Rückkopplung)</span><span id="cSrc">–</span></div>
+      <canvas id="cSpec" aria-label="Schleifenverstärkung über der Frequenz"></canvas>
+      <div class="legend" id="cLegend">
+        <span style="--c:var(--plot)">Messung</span>
+        <span style="--c:var(--muted)">Vorherige Messung</span>
+        <span style="--c:var(--alarm)">0 dB: Rückkopplung</span>
+        <span style="--c:var(--warn)">Sicherheitsabstand</span>
+      </div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="hot-head"><h2>Engstellen und EQ-Vorschläge</h2></div>
+    <div class="tbl">
+      <table id="cTable">
+        <thead><tr><th>Frequenz</th><th>Ton</th><th>Terzband (GEQ)</th><th>Reserve</th><th>Kohärenz</th><th>Breite gemessen</th><th>EQ-Vorschlag (PEQ)</th></tr></thead>
+        <tbody id="cBody"></tbody>
+      </table>
+    </div>
+    <p class="empty" id="cEmpty">Noch keine Messung.</p>
+  </section>
+
+  <div class="cols">
+    <section class="card how">
+      <h2>Verkabelung</h2>
+      <ol class="steps">
+        <li><b>Testkanal:</b> Interface-Ausgang an einen freien Line-Eingang am Pult. Fader auf 0 dB, auf denselben Bus und mit demselben Panorama wie das Rednermikro. Kein EQ, keine Dynamik.</li>
+        <li><b>Referenz:</b> Direct Out des Testkanals (post Fader) auf Interface-Eingang 1.</li>
+        <li><b>Rednermikro:</b> Direct Out des Mikrokanals (post Fader) auf Interface-Eingang 2. Fader auf Arbeitsposition, EQ wie im Betrieb.</li>
+        <li><b>Schleife öffnen:</b> Den Mikrokanal vom Main-Bus abmelden (nicht muten), damit es während der Messung nicht koppeln kann.</li>
+        <li><b>Mikro an die Rednerposition</b> stellen bzw. halten, PA auf Betriebslautstärke.</li>
+      </ol>
+      <p class="hint" style="margin-top:8px">Bei Digitalpulten geht das meist ohne Kabel über die USB-, Dante- oder Kartenpatchung. Ob ein gemuteter Kanal am Direct Out noch Signal liefert, ist je nach Pult unterschiedlich, deshalb abmelden statt muten.</p>
+    </section>
+    <section class="card how">
+      <h2>So wird gemessen</h2>
+      <ul>
+        <li>Die App spielt rosa Rauschen und zeichnet Referenz und Mikro gleichzeitig auf.</li>
+        <li>Die Laufzeit von der PA zum Mikro wird automatisch gefunden und ausgeglichen.</li>
+        <li>Das Verhältnis Mikro zu Referenz ist die <b>Schleifenverstärkung</b>: Bei 0 dB würde es koppeln, wenn du das Mikro wieder auf den Bus legst.</li>
+        <li><b>Reserve</b> ist der Abstand der lautesten Stelle zu 0 dB. So viele dB könntest du den Mikrofader theoretisch noch anheben.</li>
+        <li>Die <b>Kohärenz</b> (0–1) zeigt, wie verlässlich ein Messwert ist. Unter 0,5 wird er ignoriert.</li>
+        <li>Mit „Referenz: Intern“ geht es ohne Kabel zu Eingang 1, die dB-Werte sind dann aber nur relativ.</li>
+      </ul>
+      <p class="hint" style="margin-top:8px">Sicherheit: Mit leisem Pegel anfangen, den PA-Pegel am Pult langsam hochziehen. „Stopp“ beendet das Testsignal sofort.</p>
+    </section>
+  </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const ui = {
+  mic:$('#btnMic'), demo:$('#btnDemo'), stop:$('#btnStop'), device:$('#device'), channel:$('#channel'),
+  fft:$('#fft'), qmax:$('#qmax'), sens:$('#sens'), sensVal:$('#sensVal'), clear:$('#btnClear'), msg:$('#msg'),
+  status:$('#status'), stLabel:$('#stLabel'), stFreq:$('#stFreq'), stNote:$('#stNote'), stScore:$('#stScore'),
+  stFeat:$('#stFeat'), stEq:$('#stEq'), stHint:$('#stHint'), meterFill:$('#meterFill'), meterTxt:$('#meterTxt'), src:$('#srcTxt'),
+  hotBody:$('#hotBody'), hotEmpty:$('#hotEmpty'), canvas:$('#spec')
+};
+const FMIN = 80, FMAX = 12000;
+const LABELS = ['Ruhig','Beobachten','Warnung','Rückkopplung'];
+const HINTS = [
+  'Keine auffälligen Frequenzen.',
+  'Frequenz bleibt stehen oder klingt nach. Im Auge behalten.',
+  'Steht kurz vor der Rückkopplung. Notch-Filter vorbereiten.',
+  'Rückkopplung! Kanal oder Summe sofort absenken bzw. Notch setzen.'
+];
+const THIRD_OCT = [80,100,125,160,200,250,315,400,500,630,800,1000,1250,1600,2000,2500,3150,4000,5000,6300,8000,10000,12500];
+const NOTES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','H'];
+
+let ctx = null, analyser = null, spec = null, td = null, binHz = 1;
+let running = false, mode = null, stream = null, nodes = [], timers = [];
+const S = { tracks:[], hot:[], prevMean:null, tLast:0, lastTable:0 };
+
+const dbToP = x => Math.pow(10, x / 10);
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const cents = (a, b) => 1200 * Math.log2(a / b);
+
+function thresholds(){
+  const s = +ui.sens.value;
+  const watch = 62 - 4 * (s - 5);
+  const warn = watch + 14;
+  return { watch, warn, alarm: Math.min(95, warn + 12) };
+}
+function levelOf(score){
+  const t = thresholds();
+  return score >= t.alarm ? 3 : score >= t.warn ? 2 : score >= t.watch ? 1 : 0;
+}
+function noteName(f){
+  const m = 69 + 12 * Math.log2(f / 440), r = Math.round(m), c = Math.round((m - r) * 100);
+  return NOTES[((r % 12) + 12) % 12] + (Math.floor(r / 12) - 1) + ' ' + (c >= 0 ? '+' : '−') + Math.abs(c) + ' ct';
+}
+function thirdBand(f){
+  let best = THIRD_OCT[0];
+  for (const b of THIRD_OCT) if (Math.abs(Math.log(f / b)) < Math.abs(Math.log(f / best))) best = b;
+  return best >= 1000 ? (best / 1000).toString().replace('.', ',') + ' kHz' : best + ' Hz';
+}
+function suggest(h){
+  const qMax = +ui.qmax.value;
+  // Benachbarte kritische Frequenzen (innerhalb einer Terz) mit einem gemeinsamen, breiteren Filter abdecken
+  let lo = h.fmin, hi = h.fmax, n = 0;
+  if (h.lvl >= 2) for (const x of S.hot) {
+    if (x === h || x.lvl < 2 || Math.abs(cents(x.f, h.f)) > 400) continue;
+    lo = Math.min(lo, x.fmin); hi = Math.max(hi, x.fmax); n++;
+  }
+  const fc = n ? Math.sqrt(lo * hi) : h.f;
+  const bw = Math.max(h.bw || 0, (hi - lo) * 1.3, fc / qMax);
+  const q = clamp(fc / bw, 1, qMax);
+  const oct = 2 / Math.LN2 * Math.asinh(1 / (2 * q));
+  const gain = h.lvl >= 3 ? '−9 dB' : h.lvl >= 2 ? '−6 dB' : '−3 dB';
+  const qTxt = q >= 9.95 ? Math.round(q) : q.toFixed(1).replace('.', ',');
+  const oTxt = oct < .95 ? '1/' + Math.round(1 / oct) + ' Okt' : oct.toFixed(1).replace('.', ',') + ' Okt';
+  return `${Math.round(fc)} Hz · Q ${qTxt} (${oTxt}) · ${gain}` + (n ? ` · deckt ${n + 1} Frequenzen ab` : '');
+}
+function fmtHz(f){ return f >= 1000 ? (f / 1000).toFixed(2).replace('.', ',') + ' kHz' : Math.round(f) + ' Hz'; }
+
+/* ---------- Audio-Setup ---------- */
+async function ensureCtx(){
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint:'interactive' });
+  if (ctx.state === 'suspended') await ctx.resume();
+}
+function makeAnalyser(){
+  analyser = ctx.createAnalyser();
+  analyser.fftSize = +ui.fft.value;
+  analyser.smoothingTimeConstant = 0;
+  spec = new Float32Array(analyser.frequencyBinCount);
+  td = new Float32Array(analyser.fftSize);
+  binHz = ctx.sampleRate / analyser.fftSize;
+  nodes.push(analyser);
+}
+function routeInput(src){
+  const ch = ui.channel.value;
+  if (ch === 'sum') { src.connect(analyser); return; }
+  const sp = ctx.createChannelSplitter(2); nodes.push(sp);
+  src.connect(sp); sp.connect(analyser, +ch, 0);
+}
+async function listDevices(){
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+    const cur = ui.device.value;
+    ui.device.innerHTML = '<option value="">Standard-Eingang</option>' +
+      devs.map((d, i) => `<option value="${d.deviceId}">${(d.label || 'Eingang ' + (i + 1)).replace(/</g,'&lt;')}</option>`).join('');
+    ui.device.value = [...ui.device.options].some(o => o.value === cur) ? cur : '';
+  } catch (e) {}
+}
+async function startMic(){
+  ui.msg.textContent = '';
+  if (!navigator.mediaDevices?.getUserMedia) { ui.msg.textContent = 'Dieser Browser erlaubt hier keinen Audio-Eingang. Seite über http://localhost oder https öffnen.'; return; }
+  stopAll();
+  await ensureCtx();
+  try {
+    const id = ui.device.value;
+    stream = await navigator.mediaDevices.getUserMedia({ audio:{
+      deviceId: id ? { exact:id } : undefined,
+      echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:{ ideal:2 } } });
+  } catch (e) {
+    ui.msg.textContent = 'Kein Zugriff auf den Eingang: ' + e.message + '. Mikrofon-Freigabe im Browser erlauben.';
+    return;
+  }
+  await listDevices();
+  if (stream.getAudioTracks()[0]) ui.device.value = stream.getAudioTracks()[0].getSettings().deviceId || ui.device.value;
+  makeAnalyser();
+  const src = ctx.createMediaStreamSource(stream); nodes.push(src);
+  routeInput(src);
+  const tr = stream.getAudioTracks()[0];
+  ui.src.textContent = 'Live: ' + (tr?.label || 'Eingang') + ' · ' + (ctx.sampleRate / 1000) + ' kHz';
+  begin('mic');
+}
+async function startDemo(){
+  ui.msg.textContent = '';
+  stopAll();
+  await ensureCtx();
+  makeAnalyser();
+  buildDemo(analyser);
+  ui.src.textContent = 'Demo: Sprache + Resonanzen 590/680 Hz + Rückkopplung 2,5 kHz';
+  begin('demo');
+}
+function buildDemo(dest){
+  const mix = ctx.createGain(); mix.gain.value = 0.5; mix.connect(dest);
+  const syll = ctx.createGain(); syll.gain.value = 0;
+  // Stimme: Sägezahn mit Vibrato und Intonationsbewegung, durch Formantfilter
+  const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 130;
+  const vib = ctx.createOscillator(); vib.frequency.value = 5.5; const vibG = ctx.createGain(); vibG.gain.value = 3;
+  vib.connect(vibG); vibG.connect(osc.frequency);
+  const glide = ctx.createOscillator(); glide.frequency.value = 0.6; const glideG = ctx.createGain(); glideG.gain.value = 22;
+  glide.connect(glideG); glideG.connect(osc.frequency);
+  const vf = [[650,5,1],[1150,7,.6],[2500,9,.35],[3400,10,.2]].map(([f,q,g]) => {
+    const b = ctx.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q;
+    const gg = ctx.createGain(); gg.gain.value = g * 3;
+    osc.connect(b); b.connect(gg); gg.connect(syll); nodes.push(b, gg); return b;
+  });
+  // Zischlaute und Raumrauschen
+  const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = nb.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const ns = ctx.createBufferSource(); ns.buffer = nb; ns.loop = true;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
+  const ng = ctx.createGain(); ng.gain.value = 0.08; ns.connect(hp); hp.connect(ng); ng.connect(syll);
+  const rn = ctx.createGain(); rn.gain.value = 0.004; ns.connect(rn); rn.connect(mix);
+  syll.connect(mix);
+  // Raumresonanz kurz vor der Rückkopplung: sehr schmales Filter, klingt nach
+  // zwei dicht beieinanderliegende Resonanzen (Mulm-Bereich), klingen nach
+  for (const rf of [590, 680]) {
+    const ring = ctx.createBiquadFilter(); ring.type = 'bandpass'; ring.frequency.value = rf; ring.Q.value = 90;
+    const ringG = ctx.createGain(); ringG.gain.value = 6; syll.connect(ring); ring.connect(ringG); ringG.connect(mix);
+    nodes.push(ring, ringG);
+  }
+  // Anwachsende Rückkopplung bei 2512 Hz
+  const fb = ctx.createOscillator(); fb.frequency.value = 2512;
+  const fbG = ctx.createGain(); fbG.gain.value = 0; fb.connect(fbG); fbG.connect(mix);
+  [osc, vib, glide, fb, ns].forEach(o => o.start());
+  nodes.push(mix, syll, osc, vib, vibG, glide, glideG, ns, hp, ng, rn, fb, fbG);
+  timers.push(setInterval(() => {
+    const t = ctx.currentTime;
+    syll.gain.setTargetAtTime(Math.random() < .72 ? .35 + Math.random() * .3 : 0, t, .025);
+    vf[0].frequency.setTargetAtTime(500 + Math.random() * 350, t, .04);
+    vf[1].frequency.setTargetAtTime(900 + Math.random() * 900, t, .04);
+  }, 180));
+  const cycle = () => {
+    const t = ctx.currentTime;
+    fbG.gain.cancelScheduledValues(t); fbG.gain.setValueAtTime(0, t);
+    fbG.gain.setValueAtTime(.0003, t + 3);
+    fbG.gain.exponentialRampToValueAtTime(.25, t + 10);
+    fbG.gain.setValueAtTime(0, t + 12);
+  };
+  cycle(); timers.push(setInterval(cycle, 12000));
+}
+let wakeLock = null;
+async function keepAwake(){
+  try { if (running && 'wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+function begin(m){
+  mode = m; running = true; keepAwake();
+  S.tracks = []; S.prevMean = null; S.tLast = 0;
+  ui.stop.disabled = false;
+  requestAnimationFrame(loop);
+}
+function stopAll(){
+  running = false; mode = null;
+  timers.forEach(clearInterval); timers = [];
+  for (const n of nodes) { try { n.stop && n.stop(); } catch (e) {} try { n.disconnect(); } catch (e) {} }
+  nodes = [];
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  ui.stop.disabled = true;
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+}
+
+/* ---------- Analyse ---------- */
+function neighborDb(k){
+  let s = 0, c = 0;
+  for (let j = 5; j <= 14; j++) {
+    if (k - j >= 0) { s += dbToP(spec[k - j]); c++; }
+    if (k + j < spec.length) { s += dbToP(spec[k + j]); c++; }
+  }
+  return 10 * Math.log10(s / Math.max(1, c) + 1e-30);
+}
+function peakNear(f){
+  const k = Math.round(f / binHz);
+  if (k < 16 || k >= spec.length - 16) return false;
+  let m = -Infinity; for (let j = -2; j <= 2; j++) m = Math.max(m, spec[k + j]);
+  return m - neighborDb(k) > 8;
+}
+function analyze(now){
+  analyser.getFloatFrequencyData(spec);
+  analyser.getFloatTimeDomainData(td);
+  let pk = 0; for (let i = 0; i < td.length; i++) pk = Math.max(pk, Math.abs(td[i]));
+  S.inDb = 20 * Math.log10(pk + 1e-9);
+
+  const kMin = Math.max(16, Math.ceil(FMIN / binHz)), kMax = Math.min(spec.length - 16, Math.floor(FMAX / binHz));
+  const samp = []; let p = 0, n = 0;
+  for (let k = kMin; k <= kMax; k++) { p += dbToP(spec[k]); n++; if (k % 3 === 0) samp.push(spec[k]); }
+  samp.sort((a, b) => a - b);
+  const floor = samp[samp.length >> 1];
+  const meanDb = 10 * Math.log10(p / n + 1e-30);
+  S.floor = floor;
+
+  // Peaks suchen
+  const peaks = [];
+  for (let k = kMin; k <= kMax; k++) {
+    const v = spec[k];
+    if (v <= spec[k-1] || v < spec[k+1] || v <= spec[k-2] || v < spec[k+2]) continue;
+    if (v < floor + 12 || v < -100) continue;
+    const pnpr = v - neighborDb(k);
+    if (pnpr < 6) continue;
+    const a = spec[k-1], c = spec[k+1], den = a - 2*v + c;
+    const off = den !== 0 ? clamp(0.5 * (a - c) / den, -0.5, 0.5) : 0;
+    // −6-dB-Breite messen, Fensterbreite (Blackman ≈ 2,35 Bins) herausrechnen, in −3-dB-Breite umrechnen
+    const half = v - 6;
+    let l = k, r = k;
+    while (l > k - 60 && l > 1 && spec[l] > half) l--;
+    while (r < k + 60 && r < spec.length - 2 && spec[r] > half) r++;
+    const lf = l + (spec[l+1] !== spec[l] ? (half - spec[l]) / (spec[l+1] - spec[l]) : 0);
+    const rf = r - (spec[r-1] !== spec[r] ? (half - spec[r]) / (spec[r-1] - spec[r]) : 0);
+    const wB = rf - lf;
+    const bw = Math.sqrt(Math.max(0, wB * wB - 2.35 * 2.35)) * binHz / Math.sqrt(3);
+    peaks.push({ f:(k + off) * binHz, db:v, pnpr, lvl:v - floor, bw });
+  }
+  peaks.sort((a, b) => b.db - a.db); peaks.length = Math.min(peaks.length, 16);
+
+  // Peaks Tracks zuordnen
+  for (const tr of S.tracks) tr.matched = false;
+  for (const pk of peaks) {
+    const tol = Math.max(30, cents(pk.f + 2 * binHz, pk.f));
+    let best = null, bd = Infinity;
+    for (const tr of S.tracks) { if (tr.matched) continue; const d = Math.abs(cents(pk.f, tr.f)); if (d < bd) { bd = d; best = tr; } }
+    const harm = [pk.f / 2, pk.f * 2, pk.f * 3].filter(peakNear).length;
+    if (best && bd < tol) {
+      best.prevDb = best.db;
+      best.f = best.f * .7 + pk.f * .3; best.db = pk.db; best.lvl = pk.lvl;
+      best.pnpr = best.pnpr * .7 + pk.pnpr * .3;
+      best.harm = best.harm * .85 + harm * .15;
+      best.bw = best.bw * .8 + pk.bw * .2;
+      best.hist.push([now, pk.db, pk.f]); best.lastSeen = now; best.matched = true;
+      while (best.hist.length && now - best.hist[0][0] > .6) best.hist.shift();
+    } else {
+      S.tracks.push({ f:pk.f, db:pk.db, prevDb:pk.db, lvl:pk.lvl, pnpr:pk.pnpr, bw:pk.bw, harm, ring:0, score:0, born:now,
+        lastSeen:now, hist:[[now, pk.db, pk.f]], matched:true, flagged:false });
+    }
+  }
+  S.tracks = S.tracks.filter(tr => now - tr.lastSeen < .25);
+
+  // Nachklingen: in Abklingphasen der Sprache prüfen, wer langsamer abfällt
+  const drop = S.prevMean == null ? 0 : S.prevMean - meanDb;
+  S.prevMean = meanDb;
+  if (drop > .8) {
+    for (const tr of S.tracks) if (tr.matched) {
+      const d = tr.prevDb - tr.db;
+      tr.ring = tr.ring * .88 + .12 * (d < .35 * drop ? 1 : 0);
+    }
+  }
+
+  // Bewertung
+  const th = thresholds();
+  let top = null;
+  for (const tr of S.tracks) {
+    const age = now - tr.born, h = tr.hist;
+    let slope = 0, std = 0;
+    if (h.length >= 6) {
+      const t0 = h[0][0]; let st = 0, sd = 0, stt = 0, std2 = 0, m = h.length, mf = 0;
+      for (const [t, db, f] of h) { const x = t - t0; st += x; sd += db; stt += x*x; std2 += x*db; mf += f; }
+      const den = m * stt - st * st; slope = den > 0 ? (m * std2 - st * sd) / den : 0;
+      mf /= m; for (const e of h) std += cents(e[2], mf) ** 2; std = Math.sqrt(std / m);
+    }
+    const tolC = Math.max(6, cents(tr.f + .3 * binHz, tr.f));
+    const sPersist = clamp((age - .15) / 1.2, 0, 1);
+    const sStable = h.length >= 6 ? clamp(1 - (std - tolC) / (3 * tolC), 0, 1) : 0;
+    const sPnpr = clamp((tr.pnpr - 6) / 18, 0, 1);
+    const sSlope = clamp(slope / 20, 0, 1);
+    const sRing = clamp((tr.ring - .15) / .45, 0, 1);
+    const hf = tr.harm >= 1.2 ? .4 : tr.harm >= .5 ? .65 : 1;
+    let score = 100 * hf * (.28 * sPersist + .22 * sStable + .25 * sPnpr + .25 * Math.max(sSlope, sRing));
+    if (hf === 1 && age > .4 && tr.pnpr > 22 && tr.lvl > 30 && sStable > .7) score = Math.max(score, 92);
+    tr.score = tr.score * .75 + score * .25;
+    tr.feat = { age, slope, std, ring:tr.ring, harm:tr.harm };
+    tr.lvlIdx = levelOf(tr.score);
+    if (tr.score >= th.watch) logHot(tr, now);
+    if (!top || tr.score > top.score) top = tr;
+  }
+  S.top = top;
+}
+function logHot(tr, now){
+  let h = S.hot.find(x => Math.abs(cents(x.f, tr.f)) < 60);
+  if (!h) { h = { f:tr.f, max:0, lvl:0, events:0, last:now, bw:tr.bw, fmin:tr.f, fmax:tr.f }; S.hot.push(h); }
+  h.bw = h.bw * .95 + tr.bw * .05;
+  if (tr.score >= thresholds().warn || h.lvl < 2) { h.fmin = Math.min(h.fmin, tr.f); h.fmax = Math.max(h.fmax, tr.f); }
+  if (!tr.flagged) { h.events++; tr.flagged = true; }
+  h.f = h.f * .9 + tr.f * .1;
+  h.max = Math.max(h.max, tr.score);
+  h.lvl = Math.max(h.lvl, tr.lvlIdx);
+  h.last = now;
+}
+
+/* ---------- Anzeige ---------- */
+let colors = {};
+function readColors(){
+  const cs = getComputedStyle(document.documentElement);
+  for (const k of ['fg','muted','line','plot','plotfill','grid','watch','warn','alarm','surface']) colors[k] = cs.getPropertyValue('--' + k).trim();
+}
+readColors();
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', readColors);
+new MutationObserver(readColors).observe(document.documentElement, { attributes:true, attributeFilter:['data-theme'] });
+
+const cv = ui.canvas, g = cv.getContext('2d');
+function fitCanvas(){
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+new ResizeObserver(fitCanvas).observe(cv); fitCanvas();
+const DBMIN = -125, DBMAX = -15;
+function draw(){
+  const W = cv.clientWidth, H = cv.clientHeight, padB = 18;
+  const lx = f => (Math.log(f / FMIN) / Math.log(FMAX / FMIN)) * W;
+  const ly = db => (1 - clamp((db - DBMIN) / (DBMAX - DBMIN), 0, 1)) * (H - padB);
+  g.clearRect(0, 0, W, H);
+  g.font = '11px ' + getComputedStyle(document.body).fontFamily;
+  g.fillStyle = colors.muted; g.strokeStyle = colors.grid; g.lineWidth = 1;
+  for (const [f, t] of [[100,'100'],[200,'200'],[500,'500'],[1000,'1k'],[2000,'2k'],[5000,'5k'],[10000,'10k']]) {
+    const x = Math.round(lx(f)) + .5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H - padB); g.stroke();
+    g.fillText(t, x + 3, H - 4);
+  }
+  for (let db = -120; db <= -20; db += 20) { const y = Math.round(ly(db)) + .5; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+  // Hotspot-Marken unten
+  for (const h of S.hot) {
+    g.fillStyle = h.lvl >= 3 ? colors.alarm : h.lvl >= 2 ? colors.warn : colors.watch;
+    g.fillRect(lx(h.f) - 2, H - padB - 4, 4, 4);
+  }
+  if (!spec || !running) return;
+  // Spektrum: pro Pixelspalte Maximum
+  g.beginPath(); let first = true;
+  const cols = Math.ceil(W);
+  for (let x = 0; x <= cols; x += 1) {
+    const f0 = FMIN * Math.pow(FMAX / FMIN, x / W), f1 = FMIN * Math.pow(FMAX / FMIN, (x + 1) / W);
+    const k0 = Math.floor(f0 / binHz), k1 = Math.max(k0, Math.floor(f1 / binHz));
+    let m = -200; for (let k = k0; k <= k1 && k < spec.length; k++) m = Math.max(m, spec[k]);
+    const y = ly(m); if (first) { g.moveTo(x, y); first = false; } else g.lineTo(x, y);
+  }
+  g.lineTo(W, H - padB); g.lineTo(0, H - padB); g.closePath();
+  g.fillStyle = colors.plotfill; g.fill();
+  g.strokeStyle = colors.plot; g.lineWidth = 1.25; g.stroke();
+  // Grundrauschen
+  if (S.floor != null) { g.setLineDash([4, 4]); g.strokeStyle = colors.muted; g.beginPath(); const y = ly(S.floor) + .5; g.moveTo(0, y); g.lineTo(W, y); g.stroke(); g.setLineDash([]); }
+  // Risiko-Marker
+  const th = thresholds();
+  for (const tr of S.tracks) {
+    if (tr.score < th.watch * .75) continue;
+    const c = tr.lvlIdx >= 3 ? colors.alarm : tr.lvlIdx >= 2 ? colors.warn : tr.lvlIdx >= 1 ? colors.watch : colors.muted;
+    const x = lx(tr.f), y = ly(tr.db);
+    g.strokeStyle = c; g.fillStyle = c; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x, H - padB); g.stroke();
+    g.beginPath(); g.arc(x, y - 10, 4, 0, Math.PI * 2); g.fill();
+    const label = fmtHz(tr.f);
+    const tw = g.measureText(label).width;
+    g.fillText(label, clamp(x - tw / 2, 2, W - tw - 2), Math.max(12, y - 18));
+  }
+}
+function updateStatus(now){
+  const top = S.top, th = thresholds();
+  const lvl = top ? levelOf(top.score) : 0;
+  ui.status.dataset.lvl = lvl;
+  ui.stLabel.textContent = running ? LABELS[lvl] : 'Gestoppt';
+  ui.stHint.textContent = running ? HINTS[lvl] : 'Analyse angehalten. Die Liste bleibt erhalten.';
+  if (top && top.score >= th.watch * .6) {
+    ui.stFreq.innerHTML = (top.f >= 1000 ? (top.f / 1000).toFixed(2).replace('.', ',') + ' <small>kHz</small>' : Math.round(top.f) + ' <small>Hz</small>');
+    ui.stNote.textContent = noteName(top.f);
+    ui.stScore.textContent = Math.round(top.score) + ' / 100';
+    const f = top.feat;
+    const hh = S.hot.find(x => Math.abs(cents(x.f, top.f)) < 60);
+    ui.stEq.textContent = hh ? suggest(hh) : '–';
+    ui.stFeat.textContent = `${f.age.toFixed(1)} s · ${f.slope >= 0 ? '+' : ''}${f.slope.toFixed(0)} dB/s · ±${f.std.toFixed(0)} ct`;
+  } else {
+    ui.stFreq.innerHTML = '– <small>Hz</small>'; ui.stNote.textContent = '–'; ui.stScore.textContent = top ? Math.round(top.score) + ' / 100' : '–'; ui.stFeat.textContent = '–'; ui.stEq.textContent = '–';
+  }
+  const db = S.inDb ?? -120;
+  ui.meterFill.style.width = clamp((db + 60) / 60 * 100, 0, 100) + '%';
+  ui.meterTxt.textContent = db < -70 ? 'kein Signal' : db.toFixed(0) + ' dBFS';
+}
+function renderTable(now){
+  const list = [...S.hot].sort((a, b) => b.lvl - a.lvl || b.max - a.max || b.events - a.events).slice(0, 14);
+  ui.hotEmpty.hidden = list.length > 0;
+  ui.hotBody.innerHTML = list.map(h => {
+    const ago = now - h.last;
+    return `<tr><td class="f"><span class="dot l${h.lvl}"></span>${fmtHz(h.f)}</td><td>${noteName(h.f)}</td><td>${thirdBand(h.f)}</td>` +
+      `<td>${Math.round(h.max)} · ${LABELS[h.lvl]}</td><td>${h.events}×</td><td>${ago < 1 ? 'jetzt' : 'vor ' + Math.round(ago) + ' s'}</td>` +
+      `<td>${suggest(h)}</td></tr>`;
+  }).join('');
+}
+function loop(){
+  if (!running) { draw(); updateStatus(); return; }
+  const now = performance.now() / 1000;
+  analyze(now);
+  draw();
+  updateStatus(now);
+  if (now - S.lastTable > .3) { renderTable(now); S.lastTable = now; }
+  requestAnimationFrame(loop);
+}
+
+/* ---------- Bedienung ---------- */
+ui.mic.addEventListener('click', startMic);
+ui.demo.addEventListener('click', startDemo);
+ui.stop.addEventListener('click', () => { stopAll(); updateStatus(); });
+ui.clear.addEventListener('click', () => { S.hot = []; renderTable(performance.now() / 1000); draw(); });
+ui.qmax.addEventListener('change', () => renderTable(performance.now() / 1000));
+ui.sens.addEventListener('input', () => { ui.sensVal.textContent = ui.sens.value; });
+ui.fft.addEventListener('change', () => { if (mode === 'mic') startMic(); else if (mode === 'demo') startDemo(); });
+ui.channel.addEventListener('change', () => { if (mode === 'mic') startMic(); });
+ui.device.addEventListener('change', () => { if (mode === 'mic') startMic(); });
+listDevices();
+draw();
+</script>
+<script>
+'use strict';
+/* ===================== Soundcheck: Schleifenverstärkung messen ===================== */
+const cu = {
+  out:$('#cOut'), outCh:$('#cOutCh'), inp:$('#cIn'), ref:$('#cRef'), meas:$('#cMeas'), level:$('#cLevel'), levelVal:$('#cLevelVal'),
+  dur:$('#cDur'), target:$('#cTarget'), qmax:$('#cQmax'), demo:$('#cDemo'), check:$('#cCheck'), run:$('#cRun'), stop:$('#cStop'),
+  msg:$('#cMsg'), res:$('#cResult'), pill:$('#cPill'), big:$('#cBig'), at:$('#cAt'), usable:$('#cUsable'), after:$('#cAfter'),
+  delay:$('#cDelay'), coh:$('#cCoh'), hint:$('#cHint'), src:$('#cSrc'), prog:$('#cProg'), body:$('#cBody'), empty:$('#cEmpty'),
+  canvas:$('#cSpec'), mOut:$('#cmOut'), mRef:$('#cmRef'), mMeas:$('#cmMeas'), tOut:$('#ctOut'), tRef:$('#ctRef'), tMeas:$('#ctMeas')
+};
+const C = { ctx:null, stream:null, nodes:[], rec:null, nIn:2, chunks:null, play:null, busy:false, stopReq:false,
+  lv:{ out:-120, ref:-120, meas:-120, clip:false }, result:null, prev:null };
+const CF0 = 60, CF1 = 14000, LGMIN = -42, LGMAX = 9;
+
+/* ---------- FFT (Radix 2, mit Tabelle) ---------- */
+const fftTables = {};
+function fft(re, im, inverse){
+  const n = re.length;
+  let T = fftTables[n];
+  if (!T) { T = { c:new Float64Array(n >> 1), s:new Float64Array(n >> 1) }; for (let i = 0; i < n >> 1; i++) { T.c[i] = Math.cos(2 * Math.PI * i / n); T.s[i] = -Math.sin(2 * Math.PI * i / n); } fftTables[n] = T; }
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit;
+    if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+  }
+  const sg = inverse ? -1 : 1;
+  for (let len = 2; len <= n; len <<= 1) {
+    const half = len >> 1, step = n / len;
+    for (let i = 0; i < n; i += len) for (let j = 0; j < half; j++) {
+      const wr = T.c[j * step], wi = sg * T.s[j * step], a = i + j, b = a + half;
+      const xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
+      re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+    }
+  }
+  if (inverse) for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+}
+
+/* ---------- Testsignal ---------- */
+function pinkBuffer(ctx, seconds, dbfs, fade){
+  const sr = ctx.sampleRate, n = Math.round(seconds * sr), buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0);
+  let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0, hp=0, prev=0;
+  for (let i = 0; i < n; i++) {
+    const w = Math.random() * 2 - 1;
+    b0 = .99886*b0 + w*.0555179; b1 = .99332*b1 + w*.0750759; b2 = .969*b2 + w*.153852;
+    b3 = .8665*b3 + w*.3104856; b4 = .55*b4 + w*.5329522; b5 = -.7616*b5 - w*.016898;
+    const x = b0+b1+b2+b3+b4+b5+b6 + w*.5362; b6 = w*.115926;
+    hp = .996 * (hp + x - prev); prev = x; d[i] = hp;   // Hochpass ~30 Hz gegen Gleichanteil
+  }
+  let ss = 0; for (let i = 0; i < n; i++) ss += d[i] * d[i];
+  const target = Math.pow(10, dbfs / 20), k = target / Math.sqrt(ss / n), lim = Math.min(.98, target * 4);
+  for (let i = 0; i < n; i++) d[i] = clamp(d[i] * k, -lim, lim);
+  if (fade) { const f = Math.round(.3 * sr); for (let i = 0; i < f; i++) { const g = i / f; d[i] *= g; d[n - 1 - i] *= g; } }
+  return buf;
+}
+
+/* ---------- Audio-Setup ---------- */
+const REC_SRC = `class R extends AudioWorkletProcessor{
+  constructor(){super();this.buf=null;this.n=0;}
+  process(ins){const a=ins[0]||[],g=ins[1]||[];const L=(a[0]||g[0]||{length:128}).length;const chs=[...a,g[0]];
+    if(!this.buf||this.buf.length!==chs.length){this.buf=chs.map(()=>new Float32Array(4096));this.n=0;}
+    for(let c=0;c<chs.length;c++){if(chs[c])this.buf[c].set(chs[c],this.n);}
+    this.n+=L;if(this.n>=4096){this.port.postMessage(this.buf,this.buf.map(b=>b.buffer));this.buf=null;this.n=0;}
+    return true;}}
+registerProcessor('rec',R);`;
+
+async function cListDevices(){
+  try {
+    const all = await navigator.mediaDevices.enumerateDevices();
+    const fill = (sel, kind, def) => {
+      const cur = sel.value, list = all.filter(d => d.kind === kind);
+      sel.innerHTML = `<option value="">${def}</option>` + list.filter(d => d.deviceId && d.deviceId !== 'default')
+        .map((d, i) => `<option value="${d.deviceId}">${(d.label || 'Gerät ' + (i + 1)).replace(/</g, '&lt;')}</option>`).join('');
+      sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
+    };
+    fill(cu.inp, 'audioinput', 'Standard-Eingang');
+    fill(cu.out, 'audiooutput', 'Standard-Ausgang');
+  } catch (e) {}
+}
+function setSelectChannels(sel, n, extra){
+  const cur = sel.value;
+  let h = ''; for (let i = 0; i < n; i++) h += `<option value="${i}">Eingang ${i + 1}</option>`;
+  sel.innerHTML = h + (extra || '');
+  if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+}
+async function cSetup(){
+  if (C.ctx) return true;
+  cu.msg.textContent = ''; cu.msg.className = 'msg';
+  if (!navigator.mediaDevices?.getUserMedia) { cu.msg.textContent = 'Kein Audio-Zugriff möglich. Als App starten oder über http://localhost bzw. https öffnen.'; return false; }
+  try {
+    const sink = cu.out.value;
+    try { C.ctx = new AudioContext(sink ? { sinkId:sink } : {}); } catch (e) { C.ctx = new AudioContext(); }
+    if (sink && C.ctx.setSinkId && C.ctx.sinkId !== sink) await C.ctx.setSinkId(sink);
+    if (sink && !C.ctx.setSinkId) { cu.msg.className = 'msg info'; cu.msg.textContent = 'Dieser Browser kann den Ausgang nicht wählen, es wird der Standard-Ausgang benutzt.'; }
+    await C.ctx.resume();
+    const id = cu.inp.value;
+    C.stream = await navigator.mediaDevices.getUserMedia({ audio:{ deviceId:id ? { exact:id } : undefined,
+      echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:{ ideal:2 } } });
+  } catch (e) {
+    cu.msg.textContent = 'Audio-Gerät konnte nicht geöffnet werden: ' + e.message;
+    await cTeardown(); return false;
+  }
+  await cListDevices();
+  const tr = C.stream.getAudioTracks()[0], st = tr.getSettings();
+  if (st.deviceId) cu.inp.value = [...cu.inp.options].some(o => o.value === st.deviceId) ? st.deviceId : cu.inp.value;
+  C.nIn = Math.max(1, st.channelCount || 2);
+  setSelectChannels(cu.ref, C.nIn, '<option value="int">Intern (nur relativ)</option>');
+  setSelectChannels(cu.meas, C.nIn);
+  if (C.nIn < 2 && cu.ref.value !== 'int') { cu.ref.value = 'int'; cu.msg.className = 'msg info'; cu.msg.textContent = 'Der Eingang liefert nur einen Kanal. Referenz steht deshalb auf „Intern“, die Werte sind nur relativ.'; }
+  // Ausgangskanäle
+  const maxCh = Math.min(C.ctx.destination.maxChannelCount || 2, 8), curOut = cu.outCh.value;
+  let h = ''; for (let i = 1; i <= maxCh; i++) h += `<option value="${i}">Kanal ${i}</option>`;
+  if (maxCh >= 2) h += '<option value="12">Kanal 1 + 2</option>';
+  cu.outCh.innerHTML = h; if ([...cu.outCh.options].some(o => o.value === curOut)) cu.outCh.value = curOut;
+
+  const src = C.ctx.createMediaStreamSource(C.stream);
+  const z = C.ctx.createGain(); z.gain.value = 0; z.connect(C.ctx.destination);
+  C.nodes = [src, z];
+  let worklet = false;
+  for (const url of ['data:application/javascript;base64,' + btoa(REC_SRC), URL.createObjectURL(new Blob([REC_SRC], { type:'application/javascript' }))]) {
+    try { await C.ctx.audioWorklet.addModule(url); worklet = true; break; } catch (e) {}
+  }
+  if (worklet) {
+    C.rec = new AudioWorkletNode(C.ctx, 'rec', { numberOfInputs:2, numberOfOutputs:1, outputChannelCount:[1],
+      channelCount:Math.max(1, C.nIn), channelCountMode:'explicit', channelInterpretation:'discrete' });
+    src.connect(C.rec, 0, 0); C.rec.connect(z);
+    C.rec.port.onmessage = e => onChunk(e.data);
+    C.genIn = { node:C.rec, input:1 };
+  } else {
+    // Ersatzweg ohne Worklet: alle Kanäle + Testsignal zusammenführen und blockweise abholen
+    const sp = C.ctx.createChannelSplitter(C.nIn), mg = C.ctx.createChannelMerger(C.nIn + 1);
+    src.connect(sp); for (let c = 0; c < C.nIn; c++) sp.connect(mg, c, c);
+    const proc = C.ctx.createScriptProcessor(4096, C.nIn + 1, 1);
+    proc.onaudioprocess = e => { const ib = e.inputBuffer, bufs = []; for (let c = 0; c <= C.nIn; c++) bufs.push(new Float32Array(ib.getChannelData(c))); onChunk(bufs); };
+    mg.connect(proc); proc.connect(z);
+    C.rec = proc; C.nodes.push(sp, mg);
+    C.genIn = { node:mg, input:C.nIn };
+  }
+  cu.src.textContent = (tr.label || 'Eingang') + ' · ' + (C.ctx.sampleRate / 1000) + ' kHz · ' + C.nIn + ' Kanäle';
+  return true;
+}
+async function cTeardown(){
+  cStopPlay();
+  for (const n of C.nodes) { try { n.disconnect(); } catch (e) {} }
+  C.nodes = [];
+  if (C.rec) { try { C.rec.disconnect(); } catch (e) {} C.rec = null; }
+  if (C.stream) { C.stream.getTracks().forEach(t => t.stop()); C.stream = null; }
+  if (C.ctx) { try { await C.ctx.close(); } catch (e) {} C.ctx = null; }
+}
+const rmsDb = b => { let s = 0; for (let i = 0; i < b.length; i++) s += b[i] * b[i]; return 10 * Math.log10(s / b.length + 1e-14); };
+const peakOf = b => { let m = 0; for (let i = 0; i < b.length; i++) { const v = Math.abs(b[i]); if (v > m) m = v; } return m; };
+function chanIdx(v, nIn){ return v === 'int' ? nIn : +v; }
+function onChunk(bufs){
+  const nIn = bufs.length - 1;
+  const r = bufs[chanIdx(cu.ref.value, nIn)], m = bufs[chanIdx(cu.meas.value, nIn)];
+  C.lv.out = rmsDb(bufs[nIn]);
+  if (r) C.lv.ref = rmsDb(r);
+  if (m) C.lv.meas = rmsDb(m);
+  for (let c = 0; c < nIn; c++) if (peakOf(bufs[c]) > .985) C.lv.clip = true;
+  if (C.chunks) C.chunks.push(bufs);
+}
+function outputChain(){
+  const d = C.ctx.destination, sel = cu.outCh.value;
+  const chans = sel === '12' ? [0, 1] : [Math.max(0, +sel - 1)];
+  const need = Math.max(...chans) + 1;
+  try { d.channelCount = Math.max(need, Math.min(2, d.maxChannelCount)); d.channelInterpretation = 'discrete'; } catch (e) {}
+  const m = C.ctx.createChannelMerger(Math.max(d.channelCount, need));
+  const g = C.ctx.createGain();
+  chans.forEach(c => g.connect(m, 0, c));
+  m.connect(d);
+  return { g, m };
+}
+function cStopPlay(){
+  if (C.play) {
+    const { s, g, m } = C.play;
+    try { s.stop(); } catch (e) {}
+    [s, g, m].forEach(n => { try { n.disconnect(); } catch (e) {} });
+    C.play = null;
+  }
+}
+function setBusy(b, what){
+  C.busy = b;
+  cu.stop.disabled = !b;
+  cu.run.disabled = b; cu.demo.disabled = b; cu.check.disabled = b;
+  [cu.out, cu.inp, cu.outCh].forEach(x => x.disabled = b);
+  cu.check.textContent = 'Pegel prüfen';
+  if (!b) cu.prog.style.width = '0';
+  C.what = b ? what : null;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function cCheckLevels(){
+  if (!(await cSetup())) return;
+  setBusy(true, 'check'); C.stopReq = false; C.lv.clip = false;
+  const buf = pinkBuffer(C.ctx, 4, +cu.level.value, false);
+  const s = C.ctx.createBufferSource(); s.buffer = buf; s.loop = true;
+  const { g, m } = outputChain(); s.connect(g); s.connect(C.genIn.node, 0, C.genIn.input);
+  s.start(); C.play = { s, g, m };
+  cu.hint.textContent = 'Testsignal läuft. PA-Pegel am Pult so einstellen, dass das Rauschen am Mikro etwa so laut ist wie ein Redner. Referenz und Mikro sollten zwischen −40 und −12 dBFS liegen.';
+  cu.pill.textContent = 'Pegel prüfen'; cu.res.dataset.lvl = 0;
+  while (!C.stopReq && C.play) await sleep(100);
+  cStopPlay(); setBusy(false);
+  cu.hint.textContent = 'Pegel eingestellt? Dann „Messen“.';
+}
+async function cMeasure(){
+  if (!(await cSetup())) return;
+  cStopPlay();
+  setBusy(true, 'measure'); C.stopReq = false; C.lv.clip = false;
+  const dur = +cu.dur.value, total = dur + .6, sr = C.ctx.sampleRate;
+  const buf = pinkBuffer(C.ctx, total, +cu.level.value, true);
+  const s = C.ctx.createBufferSource(); s.buffer = buf;
+  const { g, m } = outputChain(); s.connect(g); s.connect(C.genIn.node, 0, C.genIn.input);
+  C.chunks = [];
+  s.start(); C.play = { s, g, m };
+  cu.pill.textContent = 'Messung läuft'; cu.res.dataset.lvl = 0;
+  cu.hint.textContent = 'Bitte Ruhe im Raum. Das Mikro nicht bewegen.';
+  const t0 = performance.now();
+  while (!C.stopReq) {
+    const el = (performance.now() - t0) / 1000;
+    cu.prog.style.width = clamp(el / (total + .5) * 100, 0, 100) + '%';
+    if (el > total + .5) break;
+    await sleep(100);
+  }
+  cStopPlay();
+  const chunks = C.chunks; C.chunks = null;
+  if (C.stopReq) { setBusy(false); cu.pill.textContent = 'Abgebrochen'; cu.hint.textContent = 'Messung abgebrochen.'; return; }
+  const nIn = chunks[0].length - 1, len = chunks.length * 4096;
+  const ri = chanIdx(cu.ref.value, nIn), mi = chanIdx(cu.meas.value, nIn);
+  if (ri === mi) { setBusy(false); cu.msg.textContent = 'Referenz und Rednermikro sind derselbe Kanal. Bitte zwei verschiedene Eingänge wählen.'; return; }
+  const A = new Float32Array(len), B = new Float32Array(len);
+  chunks.forEach((c, i) => { A.set(c[ri], i * 4096); B.set(c[mi], i * 4096); });
+  cu.pill.textContent = 'Wird berechnet';
+  await sleep(30);
+  const r = analyzeTF(A, B, sr, { absolute:cu.ref.value !== 'int', clip:C.lv.clip });
+  setBusy(false);
+  showResult(r, 'Messung ' + new Date().toLocaleTimeString('de-DE', { hour:'2-digit', minute:'2-digit' }));
+}
+async function cDemoMeasure(){
+  setBusy(true, 'demo');
+  cu.pill.textContent = 'Demo wird berechnet'; cu.res.dataset.lvl = 0;
+  await sleep(30);
+  const sr = 48000, dur = +cu.dur.value, total = dur + .6;
+  const oc = new OfflineAudioContext(2, Math.round(total * sr), sr);
+  const s = oc.createBufferSource(); s.buffer = pinkBuffer(oc, total, -30, true);
+  const mg = oc.createChannelMerger(2); mg.connect(oc.destination);
+  s.connect(mg, 0, 0);
+  // simulierter Weg PA → Raum → Mikro
+  const bq = (type, f, gdb, q) => { const b = oc.createBiquadFilter(); b.type = type; b.frequency.value = f; if (gdb != null) b.gain.value = gdb; if (q != null) b.Q.value = q; return b; };
+  const chain = [bq('highpass', 90, null, .7), bq('peaking', 2510, 13, 30), bq('peaking', 640, 9, 9), bq('peaking', 175, 7, 2.5), bq('peaking', 4300, 5, 6), bq('highshelf', 7000, -9)];
+  let node = s; for (const b of chain) { node.connect(b); node = b; }
+  const lg = oc.createGain(); lg.gain.value = Math.pow(10, -17 / 20); node.connect(lg);
+  const dl = oc.createDelay(1); dl.delayTime.value = .0118; lg.connect(dl); dl.connect(mg, 0, 1);
+  const rf = oc.createDelay(1); rf.delayTime.value = .0118 + .0031; const rg = oc.createGain(); rg.gain.value = .42;
+  lg.connect(rf); rf.connect(rg); rg.connect(mg, 0, 1);
+  const nz = oc.createBufferSource(); const nb = oc.createBuffer(1, Math.round(total * sr), sr), nd = nb.getChannelData(0);
+  for (let i = 0; i < nd.length; i++) nd[i] = (Math.random() * 2 - 1) * .0006;
+  nz.buffer = nb; nz.connect(mg, 0, 1);
+  s.start(); nz.start();
+  const out = await oc.startRendering();
+  const A = out.getChannelData(0), B = out.getChannelData(1);
+  C.lv = { out:rmsDb(A), ref:rmsDb(A), meas:rmsDb(B), clip:false };
+  const r = analyzeTF(A, B, sr, { absolute:true, clip:false });
+  setBusy(false);
+  showResult(r, 'Demo (simulierter Raum)');
+}
+
+/* ---------- Auswertung ---------- */
+function analyzeTF(A, B, sr, opts){
+  const skip = Math.round(.35 * sr), endSkip = Math.round(.35 * sr);
+  const len = Math.min(A.length, B.length) - endSkip;
+  const warn = [];
+  const refDb = rmsDb(A.subarray(skip, len)), measDb = rmsDb(B.subarray(skip, len));
+  if (refDb < -70) return { error:'Am Referenz-Eingang kommt kein Signal an. Patch, Direct Out und Ausgangskanal prüfen.' };
+  if (measDb < -75) return { error:'Am Mikro-Eingang kommt kein Signal an. Direct Out des Mikrokanals und PA-Pegel prüfen.' };
+  if (opts.clip) warn.push('Ein Eingang war übersteuert. Pegel senken und neu messen.');
+  if (refDb < -55) warn.push('Referenzpegel sehr niedrig, Ergebnis kann ungenau sein.');
+
+  // 1) Laufzeit über Impulsantwort finden
+  let Nd = 1 << 18; while (Nd > len - skip && Nd > 4096) Nd >>= 1;
+  const ar = new Float64Array(Nd), ai = new Float64Array(Nd), br = new Float64Array(Nd), bi = new Float64Array(Nd);
+  for (let i = 0; i < Nd; i++) { ar[i] = A[skip + i]; br[i] = B[skip + i]; }
+  fft(ar, ai); fft(br, bi);
+  let pa = 0; for (let k = 0; k < Nd; k++) pa += ar[k] * ar[k] + ai[k] * ai[k];
+  const eps = pa / Nd * 1e-3;
+  for (let k = 0; k < Nd; k++) {
+    const den = ar[k] * ar[k] + ai[k] * ai[k] + eps;
+    const xr = (br[k] * ar[k] + bi[k] * ai[k]) / den, xi = (bi[k] * ar[k] - br[k] * ai[k]) / den;
+    ar[k] = xr; ai[k] = xi;
+  }
+  fft(ar, ai, true);
+  const maxLag = Math.min(Nd >> 1, Math.round(1.0 * sr));
+  let d = 0, dv = 0, sum = 0;
+  for (let k = 0; k < maxLag; k++) { const v = Math.abs(ar[k]); sum += v; if (v > dv) { dv = v; d = k; } }
+  const irClarity = dv / (sum / maxLag + 1e-20);
+
+  // 2) Welch-Schätzung H1 mit Kohärenz
+  const N = 32768, hop = N >> 1, nb = N / 2 + 1;
+  const w = new Float64Array(N); for (let i = 0; i < N; i++) w[i] = .5 - .5 * Math.cos(2 * Math.PI * i / N);
+  const Saa = new Float64Array(nb), Sbb = new Float64Array(nb), Sr = new Float64Array(nb), Si = new Float64Array(nb);
+  const xr = new Float64Array(N), xi = new Float64Array(N), yr = new Float64Array(N), yi = new Float64Array(N);
+  let segs = 0;
+  for (let i = skip; i + N + d <= len; i += hop) {
+    for (let j = 0; j < N; j++) { xr[j] = A[i + j] * w[j]; yr[j] = B[i + d + j] * w[j]; xi[j] = 0; yi[j] = 0; }
+    fft(xr, xi); fft(yr, yi);
+    for (let k = 0; k < nb; k++) {
+      Saa[k] += xr[k] * xr[k] + xi[k] * xi[k];
+      Sbb[k] += yr[k] * yr[k] + yi[k] * yi[k];
+      Sr[k] += yr[k] * xr[k] + yi[k] * xi[k];
+      Si[k] += yi[k] * xr[k] - yr[k] * xi[k];
+    }
+    segs++;
+  }
+  if (segs < 3) return { error:'Die Messung war zu kurz. Längere Dauer wählen.' };
+  const binHz = sr / N, lg = new Float32Array(nb), coh = new Float32Array(nb);
+  for (let k = 0; k < nb; k++) {
+    const c2 = Sr[k] * Sr[k] + Si[k] * Si[k];
+    lg[k] = 10 * Math.log10(c2 / (Saa[k] * Saa[k] + 1e-30) + 1e-30);
+    coh[k] = c2 / (Saa[k] * Sbb[k] + 1e-30);
+  }
+  // leicht geglättete Kohärenz für die Bewertung
+  const cohS = new Float32Array(nb);
+  for (let k = 0; k < nb; k++) { let s = 0, c = 0; for (let j = -3; j <= 3; j++) if (k + j >= 0 && k + j < nb) { s += coh[k + j]; c++; } cohS[k] = s / c; }
+
+  // 3) Engstellen suchen
+  const k0 = Math.ceil(80 / binHz), k1 = Math.floor(Math.min(12000, sr / 2 - 100) / binHz);
+  const cand = [];
+  let cSum = 0, cN = 0, worst = -Infinity, worstK = -1;
+  for (let k = k0; k <= k1; k++) {
+    cSum += cohS[k]; cN++;
+    if (cohS[k] < .5) continue;
+    if (lg[k] > worst) { worst = lg[k]; worstK = k; }
+    const f = k * binHz, m = Math.max(3, Math.round(f * .015 / binHz));
+    let isMax = true; for (let j = 1; j <= m && isMax; j++) if (lg[k - j] > lg[k] || lg[k + j] >= lg[k]) isMax = false;
+    if (!isMax) continue;
+    // Prominenz gegenüber dem Mittel ±1/6 Oktave
+    const lo = Math.max(k0, Math.floor(k / 1.122)), hi = Math.min(k1, Math.ceil(k * 1.122));
+    let p = 0, c = 0; for (let j = lo; j <= hi; j++) { p += Math.pow(10, lg[j] / 10); c++; }
+    const prom = lg[k] - 10 * Math.log10(p / c);
+    if (prom < 2) continue;
+    cand.push({ k, f, lg:lg[k], coh:cohS[k], prom });
+  }
+  if (worstK < 0) return { error:'Die Messung ist nicht verlässlich (Kohärenz zu niedrig). Pegel erhöhen, Störgeräusche vermeiden, Routing prüfen.' };
+  cand.sort((a, b) => b.lg - a.lg);
+  const peaks = [];
+  for (const c of cand) { if (peaks.some(p => Math.abs(cents(p.f, c.f)) < 100)) continue; peaks.push(c); if (peaks.length >= 10) break; }
+  // gemessene −3-dB-Breite und genaue Frequenz
+  for (const p of peaks) {
+    const k = p.k, a = lg[k - 1], b = lg[k], c = lg[k + 1], den = a - 2 * b + c;
+    p.f = (k + (den !== 0 ? clamp(.5 * (a - c) / den, -.5, .5) : 0)) * binHz;
+    const h = b - 3; let l = k, r = k;
+    while (l > k0 && lg[l] > h) l--; while (r < k1 && lg[r] > h) r++;
+    const lf = l + (lg[l + 1] !== lg[l] ? (h - lg[l]) / (lg[l + 1] - lg[l]) : 0);
+    const rf = r - (lg[r - 1] !== lg[r] ? (h - lg[r]) / (lg[r - 1] - lg[r]) : 0);
+    const wHz = (rf - lf) * binHz;
+    p.bw = Math.sqrt(Math.max(0, wHz * wHz - Math.pow(1.44 * binHz, 2)));
+  }
+  const meanCoh = cSum / Math.max(1, cN);
+  if (meanCoh < .6) warn.push('Die Kohärenz ist niedrig. Mehr Pegel oder weniger Störgeräusche verbessern das Ergebnis.');
+  if (irClarity < 8) warn.push('Die Laufzeit war nicht eindeutig. Stimmt das Routing von Referenz und Mikro?');
+  return { lg, coh:cohS, binHz, sr, delayMs:d / sr * 1000, worst, worstF:worstK * binHz, peaks, meanCoh, refDb, measDb, absolute:opts.absolute, warn, k0, k1 };
+}
+
+function eqFor(p, target, qMax){
+  const cut = Math.ceil((p.lg + target) * 2) / 2;
+  const q = clamp(p.bw > 0 ? p.f / p.bw : qMax, 1, qMax);
+  const oct = 2 / Math.LN2 * Math.asinh(1 / (2 * q));
+  return { cut, q, oct };
+}
+function fmtQ(q){ return q >= 9.95 ? String(Math.round(q)) : q.toFixed(1).replace('.', ','); }
+function fmtOct(o){ return o < .95 ? '1/' + Math.round(1 / o) + ' Okt' : o.toFixed(1).replace('.', ',') + ' Okt'; }
+const fmtDb = (x, sign) => (sign && x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(1).replace('.', ',') + ' dB';
+
+function showResult(r, label){
+  cu.msg.className = 'msg';
+  if (r.error) { cu.msg.textContent = r.error; cu.pill.textContent = 'Keine gültige Messung'; cu.res.dataset.lvl = 2; return; }
+  cu.msg.className = 'msg info'; cu.msg.textContent = r.warn.join(' ');
+  if (C.result) C.prev = C.result;
+  C.result = r; r.label = label;
+  renderResult();
+}
+function renderResult(){
+  const r = C.result; if (!r) return;
+  const target = +cu.target.value, qMax = +cu.qmax.value;
+  const reserve = -r.worst;
+  const lvl = !r.absolute ? 0 : reserve < 3 ? 3 : reserve < target ? 2 : reserve < target + 4 ? 1 : 0;
+  cu.res.dataset.lvl = lvl;
+  cu.pill.textContent = !r.absolute ? 'Nur relativ' : ['Gute Reserve', 'Knapp', 'Kritisch', 'Koppelt fast'][lvl];
+  if (r.absolute) {
+    cu.big.innerHTML = reserve.toFixed(1).replace('.', ',') + ' <small>dB Reserve</small>';
+    const free = reserve - target;
+    cu.usable.textContent = free >= 0 ? `Fader noch +${free.toFixed(1).replace('.', ',')} dB (mit ${target} dB Abstand)` : `Fader ${fmtDb(free)} absenken oder EQ setzen`;
+  } else {
+    cu.big.innerHTML = '– <small>dB (relativ)</small>';
+    cu.usable.textContent = 'nur mit Referenz-Eingang messbar';
+  }
+  cu.at.textContent = fmtHz(r.worstF) + ' · ' + noteName(r.worstF);
+  cu.delay.textContent = r.delayMs.toFixed(1).replace('.', ',') + ' ms' + (r.absolute ? ' ≈ ' + (r.delayMs * .343).toFixed(1).replace('.', ',') + ' m' : ' (inkl. Interface)');
+  cu.coh.textContent = r.meanCoh.toFixed(2).replace('.', ',');
+  // Reserve nach EQ: Bins im Bereich der vorgeschlagenen Filter ausnehmen
+  const cuts = r.peaks.map(p => ({ p, e:eqFor(p, target, qMax) })).filter(x => x.e.cut > 0);
+  let after = -Infinity;
+  for (let k = r.k0; k <= r.k1; k++) {
+    if (r.coh[k] < .5) continue;
+    const f = k * r.binHz;
+    let v = r.lg[k];
+    for (const { p, e } of cuts) { const x = (f - p.f) / (p.f / e.q / 2); v -= e.cut / (1 + x * x); }
+    if (v > after) after = v;
+  }
+  cu.after.textContent = cuts.length ? (r.absolute ? `${(-after).toFixed(1).replace('.', ',')} dB Reserve mit ${cuts.length} Filter${cuts.length > 1 ? 'n' : ''}` : `${cuts.length} Filter vorgeschlagen`) : 'kein EQ nötig';
+  cu.hint.textContent = r.label + '. ' + (cuts.length ? 'Filter setzen und neu messen: die vorherige Messung bleibt zum Vergleich grau sichtbar.' : 'Alle Frequenzen liegen mindestens ' + target + ' dB unter der Rückkopplung.');
+  // Tabelle
+  cu.empty.hidden = r.peaks.length > 0;
+  if (!r.peaks.length) cu.empty.textContent = 'Keine ausgeprägten Engstellen gefunden.';
+  cu.body.innerHTML = r.peaks.map(p => {
+    const e = eqFor(p, target, qMax), res = -p.lg;
+    const cls = !r.absolute ? '' : res < 3 ? 'bad' : res < target ? 'mid' : 'ok';
+    const sug = e.cut > 0 ? `${Math.round(p.f)} Hz · Q ${fmtQ(e.q)} (${fmtOct(e.oct)}) · −${e.cut.toFixed(1).replace('.', ',')} dB` : 'kein Eingriff nötig';
+    const bwTxt = p.bw > 0 ? 'Q ' + fmtQ(p.f / p.bw) : 'sehr schmal';
+    return `<tr><td class="f"><span class="dot l${cls === 'bad' ? 3 : cls === 'mid' ? 2 : cls === 'ok' ? 0 : 1}"></span>${fmtHz(p.f)}</td><td>${noteName(p.f)}</td><td>${thirdBand(p.f)}</td>` +
+      `<td class="${cls}">${r.absolute ? res.toFixed(1).replace('.', ',') + ' dB' : fmtDb(p.lg - r.worst, true) + ' rel.'}</td><td>${p.coh.toFixed(2).replace('.', ',')}</td><td>${bwTxt}</td><td>${r.absolute ? sug : 'nur mit Referenz-Eingang'}</td></tr>`;
+  }).join('');
+  cDraw();
+}
+
+/* ---------- Diagramm ---------- */
+const cg = cu.canvas.getContext('2d');
+function cFit(){
+  const r = cu.canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  if (!r.width) return;
+  cu.canvas.width = Math.round(r.width * dpr); cu.canvas.height = Math.round(r.height * dpr);
+  cg.setTransform(dpr, 0, 0, dpr, 0, 0); cDraw();
+}
+new ResizeObserver(cFit).observe(cu.canvas);
+function cDraw(){
+  const W = cu.canvas.clientWidth, H = cu.canvas.clientHeight; if (!W) return;
+  const padB = 18, padL = 34;
+  const lx = f => padL + (Math.log(f / CF0) / Math.log(CF1 / CF0)) * (W - padL);
+  const r = C.result, off = r && !r.absolute ? -r.worst : 0;   // relativ: Maximum auf 0 dB legen
+  const ly = db => (1 - clamp((db - LGMIN) / (LGMAX - LGMIN), 0, 1)) * (H - padB);
+  cg.clearRect(0, 0, W, H);
+  cg.font = '11px ' + getComputedStyle(document.body).fontFamily;
+  cg.strokeStyle = colors.grid; cg.fillStyle = colors.muted; cg.lineWidth = 1;
+  for (const [f, t] of [[100,'100'],[200,'200'],[500,'500'],[1000,'1k'],[2000,'2k'],[5000,'5k'],[10000,'10k']]) {
+    const x = Math.round(lx(f)) + .5; cg.beginPath(); cg.moveTo(x, 0); cg.lineTo(x, H - padB); cg.stroke(); cg.fillText(t, x + 3, H - 4);
+  }
+  for (let db = 6; db >= -40; db -= 6) {
+    const y = Math.round(ly(db)) + .5; cg.beginPath(); cg.moveTo(padL, y); cg.lineTo(W, y); cg.stroke();
+    cg.fillText((db > 0 ? '+' : db < 0 ? '−' : '') + Math.abs(db), 2, y + 4);
+  }
+  const target = +cu.target.value;
+  const hline = (db, col, dash) => { cg.setLineDash(dash || []); cg.strokeStyle = col; cg.lineWidth = 1.5; cg.beginPath(); const y = ly(db) + .5; cg.moveTo(padL, y); cg.lineTo(W, y); cg.stroke(); cg.setLineDash([]); };
+  hline(0, colors.alarm); hline(-target, colors.warn, [5, 4]);
+  if (!r) {
+    cg.fillStyle = colors.muted; cg.font = '13px ' + getComputedStyle(document.body).fontFamily;
+    cg.fillText('Noch keine Messung', padL + 12, 24); return;
+  }
+  const path = (res, o) => {
+    cg.beginPath(); let first = true;
+    for (let x = padL; x < W; x++) {
+      const f0 = CF0 * Math.pow(CF1 / CF0, (x - padL) / (W - padL)), f1 = CF0 * Math.pow(CF1 / CF0, (x + 1 - padL) / (W - padL));
+      const k0 = Math.max(1, Math.floor(f0 / res.binHz)), k1 = Math.max(k0, Math.floor(f1 / res.binHz));
+      let m = -200; for (let k = k0; k <= k1 && k < res.lg.length; k++) if (res.coh[k] >= .3) m = Math.max(m, res.lg[k]);
+      if (m < -199) { first = true; continue; }
+      const y = ly(m + o); if (first) { cg.moveTo(x, y); first = false; } else cg.lineTo(x, y);
+    }
+  };
+  if (C.prev) { path(C.prev, C.prev.absolute ? 0 : -C.prev.worst); cg.strokeStyle = colors.muted; cg.lineWidth = 1; cg.globalAlpha = .6; cg.stroke(); cg.globalAlpha = 1; }
+  path(r, off); cg.strokeStyle = colors.plot; cg.lineWidth = 1.4; cg.stroke();
+  // über dem Sicherheitsabstand rot nachzeichnen
+  cg.save(); cg.beginPath(); cg.rect(0, 0, W, ly(-target)); cg.clip();
+  path(r, off); cg.strokeStyle = colors.alarm; cg.lineWidth = 2; cg.stroke(); cg.restore();
+  // Marker
+  r.peaks.slice(0, 5).forEach(p => {
+    const x = lx(p.f), y = ly(p.lg + off), crit = p.lg + off > -target;
+    cg.fillStyle = crit ? colors.alarm : colors.muted;
+    cg.beginPath(); cg.arc(x, y, 3.5, 0, Math.PI * 2); cg.fill();
+    const t = fmtHz(p.f), tw = cg.measureText(t).width;
+    cg.fillText(t, clamp(x - tw / 2, padL, W - tw - 2), Math.max(11, y - 8));
+  });
+}
+
+/* ---------- Pegelanzeige ---------- */
+function meter(el, txt, db){ el.style.width = clamp((db + 60) / 60 * 100, 0, 100) + '%'; el.classList.toggle('hot', db > -6); txt.textContent = db < -90 ? '–' : db.toFixed(0).replace('-', '−') + ' dBFS'; }
+function cMeterLoop(){
+  if (!$('#viewCheck').hidden && (C.ctx || C.result)) {
+    meter(cu.mOut, cu.tOut, C.lv.out); meter(cu.mRef, cu.tRef, C.lv.ref); meter(cu.mMeas, cu.tMeas, C.lv.meas);
+    if (!C.busy && C.ctx) { C.lv.out = Math.max(-120, C.lv.out - 1); }
+  }
+  requestAnimationFrame(cMeterLoop);
+}
+requestAnimationFrame(cMeterLoop);
+
+/* ---------- Bedienung ---------- */
+function showView(v){
+  const live = v === 'live';
+  $('#viewLive').hidden = !live; $('#viewCheck').hidden = live;
+  $('#tabLive').setAttribute('aria-selected', live); $('#tabCheck').setAttribute('aria-selected', !live);
+  if (live) { C.stopReq = true; cTeardown(); }
+  else { stopAll(); updateStatus(); cListDevices(); requestAnimationFrame(cFit); }
+}
+$('#tabLive').addEventListener('click', () => showView('live'));
+$('#tabCheck').addEventListener('click', () => showView('check'));
+cu.demo.addEventListener('click', cDemoMeasure);
+cu.check.addEventListener('click', cCheckLevels);
+cu.run.addEventListener('click', cMeasure);
+cu.stop.addEventListener('click', () => { C.stopReq = true; cStopPlay(); });
+cu.level.addEventListener('input', () => {
+  cu.levelVal.textContent = '−' + Math.abs(+cu.level.value) + ' dBFS';
+});
+cu.level.addEventListener('change', () => { if (C.what === 'check') { C.stopReq = true; setTimeout(cCheckLevels, 150); } });
+[cu.out, cu.inp].forEach(x => x.addEventListener('change', () => cTeardown()));
+[cu.target, cu.qmax].forEach(x => x.addEventListener('change', renderResult));
+cu.ref.addEventListener('change', () => { if (C.result) cu.msg.textContent = ''; });
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => setTimeout(cDraw, 0));
+</script>
+</body>
+</html>

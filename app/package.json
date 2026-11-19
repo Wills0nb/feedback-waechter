@@ -1,0 +1,36 @@
+{
+  "name": "feedback-waechter",
+  "productName": "Feedback-Waechter",
+  "version": "0.3.0",
+  "description": "Erkennt Rückkopplungs-Frequenzen und misst die Reserve bis zur Rückkopplung",
+  "main": "main.js",
+  "author": "Feedback-Wächter",
+  "license": "UNLICENSED",
+  "scripts": {
+    "prepare-html": "node -e \"require('fs').copyFileSync('../index.html','index.html')\"",
+    "start": "npm run prepare-html && electron .",
+    "dist": "npm run prepare-html && electron-builder --win portable --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "33.2.0",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "de.feedbackwaechter.app",
+    "productName": "Feedback-Waechter",
+    "files": [
+      "main.js",
+      "index.html"
+    ],
+    "win": {
+      "target": "portable",
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "Feedback-Waechter-${version}.exe"
+    },
+    "directories": {
+      "output": "dist"
+    }
+  }
+}
