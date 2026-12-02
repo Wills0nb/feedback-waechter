@@ -115,6 +115,14 @@ td.f{font-weight:600}
 .tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:8px 14px;color:var(--muted);font-weight:600}
 .tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
 .status.static{animation:none!important}
+.mini{font:500 .78rem var(--sans);padding:3px 9px;margin-left:8px;border-radius:99px;vertical-align:middle}
+.badge{display:inline-block;font:600 .7rem var(--sans);letter-spacing:.04em;text-transform:uppercase;padding:1px 7px;border-radius:99px;border:1px solid var(--accent);color:var(--accent);margin-right:6px;vertical-align:middle}
+.flt-form{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end}
+.flt-form input{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:7.5em}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;padding:0;list-style:none}
+.chips li{display:flex;align-items:center;gap:6px;font:500 .85rem var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:3px 4px 3px 12px}
+.chips button{border:0;background:none;padding:2px 8px;border-radius:99px;color:var(--muted);font-size:1rem;line-height:1}
+.chips button:hover{color:var(--alarm)}
 .meters{display:grid;gap:6px}
 .meters .spec-head{font-size:.78rem}
 .meter i{display:block;height:100%;width:0;background:var(--accent)}
@@ -298,6 +306,18 @@ td.ok{color:var(--calm)} td.bad{color:var(--alarm)} td.mid{color:var(--warn)}
     </section>
   </div>
   </div>
+
+  <section class="card" id="fltCard">
+    <div class="hot-head"><h2>Gesetzte Filter am Pult</h2><button id="fltClear">Alle entfernen</button></div>
+    <p class="hint">Trag ein, was am Mikrokanal schon herausgezogen ist, oder übernimm einen Vorschlag mit „Gesetzt“. Taucht eine Frequenz trotzdem wieder auf, schlägt die App vor, diesen Filter zu vertiefen, statt einen zweiten daneben zu setzen. Die Liste bleibt auf diesem Gerät gespeichert.</p>
+    <form class="flt-form" id="fltForm" style="margin-top:10px">
+      <div class="field"><label for="fltF">Frequenz (Hz)</label><input id="fltF" type="number" min="20" max="20000" step="1" required placeholder="z. B. 3160"></div>
+      <div class="field"><label for="fltG">Absenkung (dB)</label><input id="fltG" type="number" min="-30" max="30" step="0.5" value="6"></div>
+      <div class="field"><label for="fltQ">Q</label><input id="fltQ" type="number" min="0.3" max="30" step="0.1" value="10"></div>
+      <button type="submit" class="primary">Eintragen</button>
+    </form>
+    <ul class="chips" id="fltList"></ul>
+  </section>
 </div>
 
 <script>
@@ -350,7 +370,38 @@ function thirdBand(f){
   for (const b of THIRD_OCT) if (Math.abs(Math.log(f / b)) < Math.abs(Math.log(f / best))) best = b;
   return best >= 1000 ? (best / 1000).toString().replace('.', ',') + ' kHz' : best + ' Hz';
 }
-function suggest(h){
+/* ---------- Gesetzte Filter ---------- */
+let FILTERS = [];
+try { FILTERS = JSON.parse(localStorage.getItem('fw-filters') || '[]').filter(x => x && x.f > 0); } catch (e) {}
+function saveFilters(){ try { localStorage.setItem('fw-filters', JSON.stringify(FILTERS)); } catch (e) {} renderFilters(); if (typeof renderTable === 'function') renderTable(performance.now() / 1000); if (typeof renderResult === 'function') renderResult(); }
+const octOfQ = q => 2 / Math.LN2 * Math.asinh(1 / (2 * q));
+function coveringFilter(f){
+  let best = null, bd = Infinity;
+  for (const x of FILTERS) { const d = Math.abs(cents(f, x.f)); if (d <= Math.max(30, octOfQ(x.q) * 300) && d < bd) { bd = d; best = x; } }
+  return best;
+}
+const fmtFlt = x => `${Math.round(x.f)} Hz ${x.g.toString().replace('-', '−').replace('.', ',')} dB`;
+const DEEPEN = 3, MAXCUT = -18;
+function addFilter(f, g, q){
+  const ex = coveringFilter(f);
+  if (ex && Math.abs(cents(f, ex.f)) < 30) { ex.g = Math.min(ex.g, g); ex.q = q; } else FILTERS.push({ f:Math.round(f), g, q:+q.toFixed(1) });
+  FILTERS.sort((a, b) => a.f - b.f); saveFilters();
+}
+function renderFilters(){
+  const ul = document.querySelector('#fltList'); if (!ul) return;
+  ul.innerHTML = FILTERS.length ? FILTERS.map((x, i) => `<li>${fmtFlt(x)} · Q ${String(x.q).replace('.', ',')}<button type="button" data-del="${i}" aria-label="Filter ${Math.round(x.f)} Hz entfernen">×</button></li>`).join('')
+    : '<li style="border:0;background:none;padding-left:0;font-family:var(--sans);color:var(--muted)">Noch keine Filter eingetragen.</li>';
+}
+// Vorschlag für eine Stelle, die schon von einem gesetzten Filter abgedeckt ist
+function deepenText(flt, lvl, cut){
+  const target = Math.max(MAXCUT, flt.g - (cut != null ? cut : DEEPEN));
+  if (lvl < 2 && cut == null) return { html:`<span class="badge">gesetzt</span>${fmtFlt(flt)}, noch auffällig` };
+  if (flt.g <= MAXCUT) return { html:`<span class="badge">gesetzt</span>${fmtFlt(flt)}, ausgereizt: Pegel oder Mikroposition prüfen` };
+  return { html:`<span class="badge">gesetzt</span>${fmtFlt(flt)} → auf −${Math.abs(target).toString().replace('.', ',')} dB vertiefen<button class="mini" type="button" data-deepen="${FILTERS.indexOf(flt)}" data-g="${target}">Vertieft</button>` };
+}
+function suggest(h, asHtml){
+  const flt = coveringFilter(h.f);
+  if (flt) { const d = deepenText(flt, h.lvl); return asHtml ? d.html : d.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().replace(/ Vertieft$/, ''); }
   const qMax = +ui.qmax.value;
   // Eng benachbarte kritische Frequenzen (innerhalb 1/6 Oktave) mit einem gemeinsamen Filter abdecken,
   // aber nur, solange der Filter schmal bleibt (Q ≥ 4). Sonst je Frequenz ein eigener schmaler Filter,
@@ -358,7 +409,7 @@ function suggest(h){
   const QMIN = 4;
   let lo = h.fmin, hi = h.fmax, n = 0;
   if (h.lvl >= 2) for (const x of S.hot) {
-    if (x === h || x.lvl < 2 || Math.abs(cents(x.f, h.f)) > 200) continue;
+    if (x === h || x.lvl < 2 || Math.abs(cents(x.f, h.f)) > 200 || coveringFilter(x.f)) continue;
     lo = Math.min(lo, x.fmin); hi = Math.max(hi, x.fmax); n++;
   }
   if (n && Math.sqrt(lo * hi) / ((hi - lo) * 1.3) < QMIN) { lo = h.fmin; hi = h.fmax; n = 0; }
@@ -369,7 +420,10 @@ function suggest(h){
   const gain = h.lvl >= 3 ? '−9 dB' : h.lvl >= 2 ? '−6 dB' : '−3 dB';
   const qTxt = q >= 9.95 ? Math.round(q) : q.toFixed(1).replace('.', ',');
   const oTxt = oct < .95 ? '1/' + Math.round(1 / oct) + ' Okt' : oct.toFixed(1).replace('.', ',') + ' Okt';
-  return `${Math.round(fc)} Hz · Q ${qTxt} (${oTxt}) · ${gain}` + (n ? ` · deckt ${n + 1} Frequenzen ab` : '');
+  const txt = `${Math.round(fc)} Hz · Q ${qTxt} (${oTxt}) · ${gain}` + (n ? ` · deckt ${n + 1} Frequenzen ab` : '');
+  if (!asHtml) return txt;
+  const gNum = h.lvl >= 3 ? -9 : h.lvl >= 2 ? -6 : -3;
+  return txt + `<button class="mini" type="button" data-add="${Math.round(fc)}" data-g="${gNum}" data-q="${q.toFixed(1)}">Gesetzt</button>`;
 }
 function fmtHz(f){ return f >= 1000 ? (f / 1000).toFixed(2).replace('.', ',') + ' kHz' : Math.round(f) + ' Hz'; }
 
@@ -787,7 +841,7 @@ function renderTable(now){
     const when = S.fromFile && h.t0 != null ? 'bei ' + fmtT(h.t0) + (h.t1 - h.t0 >= 1 ? '–' + fmtT(h.t1) : '') : ago < 1 ? 'jetzt' : 'vor ' + Math.round(ago) + ' s';
     return `<tr><td class="f"><span class="dot l${h.lvl}"></span>${fmtHz(h.f)}</td><td>${noteName(h.f)}</td><td>${thirdBand(h.f)}</td>` +
       `<td>${Math.round(h.max)} · ${LABELS[h.lvl]}</td><td>${h.events}×</td><td>${when}</td>` +
-      `<td>${suggest(h)}</td></tr>`;
+      `<td>${suggest(h, true)}</td></tr>`;
   }).join('');
 }
 function loop(){
@@ -1233,7 +1287,10 @@ function renderResult(){
   cu.body.innerHTML = r.peaks.map(p => {
     const e = eqFor(p, target, qMax), res = -p.lg;
     const cls = !r.absolute ? '' : res < 3 ? 'bad' : res < target ? 'mid' : 'ok';
-    const sug = e.cut > 0 ? `${Math.round(p.f)} Hz · Q ${fmtQ(e.q)} (${fmtOct(e.oct)}) · −${e.cut.toFixed(1).replace('.', ',')} dB` : 'kein Eingriff nötig';
+    const flt = coveringFilter(p.f);
+    const sug = e.cut <= 0 ? (flt ? `<span class="badge">gesetzt</span>${fmtFlt(flt)}, reicht` : 'kein Eingriff nötig')
+      : flt ? deepenText(flt, 2, e.cut).html
+      : `${Math.round(p.f)} Hz · Q ${fmtQ(e.q)} (${fmtOct(e.oct)}) · −${e.cut.toFixed(1).replace('.', ',')} dB<button class="mini" type="button" data-add="${Math.round(p.f)}" data-g="${-e.cut}" data-q="${e.q.toFixed(1)}">Gesetzt</button>`;
     const bwTxt = p.bw > 0 ? 'Q ' + fmtQ(p.f / p.bw) : 'sehr schmal';
     return `<tr><td class="f"><span class="dot l${cls === 'bad' ? 3 : cls === 'mid' ? 2 : cls === 'ok' ? 0 : 1}"></span>${fmtHz(p.f)}</td><td>${noteName(p.f)}</td><td>${thirdBand(p.f)}</td>` +
       `<td class="${cls}">${r.absolute ? res.toFixed(1).replace('.', ',') + ' dB' : fmtDb(p.lg - r.worst, true) + ' rel.'}</td><td>${p.coh.toFixed(2).replace('.', ',')}</td><td>${bwTxt}</td><td>${r.absolute ? sug : 'nur mit Referenz-Eingang'}</td></tr>`;
@@ -1331,6 +1388,25 @@ cu.level.addEventListener('change', () => { if (C.what === 'check') { C.stopReq 
 [cu.target, cu.qmax].forEach(x => x.addEventListener('change', renderResult));
 cu.ref.addEventListener('change', () => { if (C.result) cu.msg.textContent = ''; });
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => setTimeout(cDraw, 0));
+
+/* ---------- Gesetzte Filter: Bedienung ---------- */
+// pointerdown statt click: die Tabellen werden laufend neu gezeichnet
+for (const tb of [ui.hotBody, cu.body]) tb.addEventListener('pointerdown', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  e.preventDefault();
+  if (b.dataset.add) addFilter(+b.dataset.add, +b.dataset.g, +b.dataset.q);
+  else if (b.dataset.deepen != null) { const x = FILTERS[+b.dataset.deepen]; if (x) { x.g = +b.dataset.g; saveFilters(); } }
+});
+for (const tb of [ui.hotBody, cu.body]) tb.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('button')) { e.target.dispatchEvent(new PointerEvent('pointerdown', { bubbles:true })); e.preventDefault(); } });
+$('#fltForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const f = +$('#fltF').value, g = -Math.abs(+$('#fltG').value || 0), q = +$('#fltQ').value || 10;
+  if (!(f >= 20 && f <= 20000)) return;
+  addFilter(f, g, q); $('#fltF').value = ''; $('#fltF').focus();
+});
+$('#fltList').addEventListener('click', e => { const b = e.target.closest('button[data-del]'); if (b) { FILTERS.splice(+b.dataset.del, 1); saveFilters(); } });
+$('#fltClear').addEventListener('click', () => { if (FILTERS.length && $('#fltClear').dataset.armed) { FILTERS = []; saveFilters(); delete $('#fltClear').dataset.armed; $('#fltClear').textContent = 'Alle entfernen'; } else if (FILTERS.length) { $('#fltClear').dataset.armed = 1; $('#fltClear').textContent = 'Wirklich alle entfernen?'; setTimeout(() => { delete $('#fltClear').dataset.armed; $('#fltClear').textContent = 'Alle entfernen'; }, 4000); } });
+renderFilters();
 </script>
 </body>
 </html>
