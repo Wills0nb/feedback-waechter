@@ -38,5 +38,5 @@ npm run dist     # Windows-.exe nach app/dist bauen
 
 ## Automatisch bauen und veröffentlichen
 
-- Ein Tag wie `v0.3.0` pushen: GitHub baut die `.exe` auf Windows und hängt sie an ein Release.
+- Jede Änderung an der App auf `main` baut die `.exe` auf Windows und veröffentlicht sie als Release mit der Versionsnummer aus `app/package.json` (z. B. `v0.5.0`). Neue Version = Nummer in `app/package.json` erhöhen. Manuell geht es unter *Actions → Windows-App bauen → Run workflow*.
 - Jede Änderung an `index.html` auf `main` aktualisiert die Web-Version auf GitHub Pages. Dafür einmalig unter *Settings → Pages → Source* „GitHub Actions“ wählen.

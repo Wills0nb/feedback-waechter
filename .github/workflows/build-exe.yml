@@ -1,12 +1,20 @@
 name: Windows-App bauen
 
+# Läuft bei jeder Änderung an der App auf main und auf Knopfdruck (Actions → Run workflow).
+# Das Release bekommt die Versionsnummer aus app/package.json (z. B. v0.5.0);
+# den Tag legt GitHub dabei selbst an. Gleiche Version = Release wird aktualisiert.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['index.html', 'app/**', '.github/workflows/build-exe.yml']
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: build-exe
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -18,6 +26,10 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
+      - name: Version lesen
+        id: ver
+        shell: bash
+        run: echo "version=$(node -p "require('./app/package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Abhängigkeiten installieren
         working-directory: app
         run: npm ci
@@ -26,10 +38,15 @@ jobs:
         run: npm run dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Feedback-Waechter-exe
+          name: Feedback-Waechter-${{ steps.ver.outputs.version }}
           path: app/dist/*.exe
-      - name: Als Release veröffentlichen
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Release veröffentlichen
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: Feedback-Wächter ${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
           files: app/dist/*.exe
+          body: |
+            Portable Windows-App, keine Installation nötig: .exe herunterladen und starten.
+            Die Datei ist nicht signiert. Beim ersten Start „Weitere Informationen“ → „Trotzdem ausführen“.
